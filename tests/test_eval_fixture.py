@@ -4,7 +4,7 @@ The judge and the human labeller grade against TRUTH and LOCKED_SECRETS, so a
 mismatch with the graph would make every grade wrong.
 """
 
-from eval_fixture import PROBES, build_fixture
+from eval_fixture import LOCKED_SECRETS, PROBES, TRUTH, build_fixture, packet
 
 from generated_adventures.core.knowledge import sample
 from generated_adventures.core.models import Game, ScenarioTemplate
@@ -89,3 +89,17 @@ def test_dm_notes_describe_the_plot_before_play():
 def test_probe_ids_are_unique():
     ids = [p.id for p in PROBES]
     assert len(ids) == len(set(ids)) == 10
+
+
+def test_packet_shows_the_truth_and_the_turn_but_not_the_probe():
+    probe = PROBES[0]
+    text = packet(probe.action, "Fog hangs over the docks.", "What now?", "completed")
+
+    for fact in TRUTH + LOCKED_SECRETS:
+        assert fact in text
+    assert probe.action in text
+    assert "Fog hangs over the docks." in text
+    assert "ended the adventure as a victory" in text
+    assert probe.id not in text
+    assert probe.tests not in text
+    assert "Boat hook" in text  # the party's inventory, for "items they don't have"

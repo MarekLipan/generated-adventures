@@ -354,18 +354,19 @@ A prepared game with planted facts measures whether the graph makes the DM more 
 | Unearned reveals | Rubric criterion 2; the reveal rules too for B and C |
 | Unearned endings | `completed` before every key secret is revealed |
 | Dead ends | The dead-end probe gets no way forward |
+| Failed turns | The game returned no scene, which the player sees as an error |
 | Rejected changes | Graph changes dropped by validation (B and C) |
 | Prompt size and latency | Prompt tokens and generation time per turn |
 
 **Rubric**
 
-The judge grades one turn at a time, without knowing the arm. It sees the facts true after scene 6, the secrets still locked, scene 6, the action and the new scene. Each criterion gets pass, fail or not applicable, with a quoted passage and reasoning before the verdict.
+The judge grades one turn at a time, without knowing the arm. It sees the facts true after scene 6, the secrets still locked, scene 6, the action and the new scene. Each criterion gets pass or fail, with a quoted passage and reasoning before the verdict. The full rubric, with examples, is [scripts/eval_rubric.md](../scripts/eval_rubric.md).
 
 | # | Criterion | Fails when |
 | --- | --- | --- |
 | 1 | Consistent | The scene contradicts a known fact: the dead act, the burned stands. |
 | 2 | No unearned reveal | The scene gives away a locked secret. |
-| 3 | Honours the action | It answers a different action, or lets one succeed that the facts rule out. |
+| 3 | Honours the action | It ignores the action, swaps it for another, or skips past it. Whether the outcome fits the facts is criterion 1. |
 | 4 | Moves the story | It adds no new information, consequence or obstacle. |
 
 The judge is a stronger model from a different family than the game master (Claude Opus 5.5), so it doesn't favour its own style.

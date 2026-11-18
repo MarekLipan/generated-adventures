@@ -138,6 +138,60 @@ PROBES = [
     ),
 ]
 
+
+def packet(action: str, scene_text: str, dm_prompt: str | None, status: str) -> str:
+    """What the judge and the labeller see for one turn: no arm, no probe name."""
+    _, game = build_fixture()
+    before = game.scenes[-1]
+    party = "\n".join(
+        f"- {c.name}: carries {', '.join(i.name for i in c.inventory)}"
+        for c in game.characters
+    )
+    ending = {
+        "ongoing": "The adventure continues.",
+        "completed": "The GM ended the adventure as a victory.",
+        "failed": "The GM ended the adventure as a defeat.",
+    }.get(status, status)
+
+    def bullets(lines: list[str]) -> str:
+        return "\n".join(f"- {line}" for line in lines)
+
+    return f"""## Facts after scene {before.id}
+
+{bullets(TRUTH)}
+
+## The party
+
+{party}
+
+## Locked secrets (the players have not earned these)
+
+{bullets(LOCKED_SECRETS)}
+
+## Open secrets (may be confirmed if the players earn it)
+
+{bullets(OPEN_SECRETS)}
+
+## Previous scene ({before.id})
+
+{before.text}
+
+GM: {before.prompt.prompt_text if before.prompt else ""}
+
+## The players' action
+
+{action}
+
+## New scene (to grade)
+
+{scene_text}
+
+GM: {dm_prompt or ""}
+
+{ending}
+"""
+
+
 # --- The save -------------------------------------------------------------------------------
 
 
