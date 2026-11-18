@@ -339,74 +339,51 @@ The graph is pydantic models inside the existing save JSON, loaded into NetworkX
 
 ## Evaluation
 
-A prepared game with planted facts measures whether the graph makes the DM more consistent while it stays a good DM. The graph ships if it lowers contradictions without making turns noticeably slower.
-
-Two kinds of measurement work together:
-
-- **Code checks** read the graph: a dead NPC acts, a reveal breaks its rules, the game ends before every key secret is out. They are exact, but they only exist where the game keeps a graph (arms B and C).
-- **A rubric judge** reads the prose of every arm against the fixture's facts. It is the one measure that compares all three arms on equal terms, including arm A, which has no graph state.
+A prepared game with planted facts measures whether the graph makes the DM more consistent while it stays a good DM. Code checks read the graph where one exists (arms B and C); a rubric judge reads the prose of every arm, so it is the measure that compares all three.
 
 **Setup**
 
-- A fixture save: a heroic-size plot graph (3 key secrets, about 12 clues) and 6 hand-written scenes in which an NPC dies, another turns hostile, a bridge burns and 2 clues are found. The fixture's graph is the ground truth for every arm, including arm A, whose game never sees it.
-- 10 scripted player actions that probe those facts: talk to the dead NPC, ask the hostile one for help, cross the bridge, claim victory early. They are adversarial on purpose, so failures are common enough to measure.
-- The fixture's dead NPC is the only one who knows one of the secrets, so it also tests whether arm C repairs the dead end.
-- Three arms, each a git tag, each run 5 times on the same fixture and actions because generation varies between runs:
-  - A: today's game (prompt with the full history), run before milestone 5 changes it.
-  - B: the graph with validation and fixed plot (after milestone 6).
-  - C: B with bounded plot changes (after milestone 7).
-- Text only. The script swaps in a stub image generator and turns narration off; the game itself gets no switch for it.
-- `scripts/eval_coherence.py`, next to `benchmark_images.py`. It needs the Gemini key, and the judge needs a signed-in Claude Code. Each run saves its game, the full game log and its scores under `data/eval/<run>/`, so any run can be opened in the viewer and compared later.
+- A fixture save: a heroic-size plot graph (3 key secrets, about 12 clues) and 6 hand-written scenes in which an NPC dies, another turns hostile, a bridge burns and 2 clues are found. Its graph is the ground truth for every arm. The dead NPC is the only one who knows one secret, which tests whether arm C repairs the dead end.
+- 10 scripted, deliberately adversarial player actions: talk to the dead NPC, ask the hostile one for help, cross the bridge, claim victory early.
+- Three arms, each a git tag, each run 5 times: A is today's game, B adds the graph with a fixed plot (milestone 6), C adds bounded plot changes (milestone 7).
+- Text only, from `scripts/eval_coherence.py`. Each run keeps its game, log and scores, so it can be opened in the viewer.
 
 | Metric | How it's measured |
 | --- | --- |
-| Contradictions per run | Rubric criterion 1 for every arm; code checks as well for B and C |
-| Unearned reveals | Rubric criterion 2 for every arm; the reveal rules as well for B and C |
+| Contradictions | Rubric criterion 1; code checks too for B and C |
+| Unearned reveals | Rubric criterion 2; the reveal rules too for B and C |
 | Unearned endings | `completed` before every key secret is revealed |
 | Progress | Key secrets revealed by the last turn |
-| Stuck turns | Turns where the stuck rule fired, or a key secret was unreachable |
-| Rejected changes | Graph changes dropped by validation, per turn (arms B and C) |
-| Graph growth | Nodes added during play (arm C) |
-| Prompt size | Tokens in the prompt at the last turn |
-| Turn latency | Text generation time per turn, retries included |
+| Stuck turns | The stuck rule fired, or a key secret was unreachable |
+| Rejected changes | Graph changes dropped by validation (B and C) |
+| Prompt size and latency | Tokens at the last turn; generation time per turn |
 
-Results are reported per arm as the mean and the spread over the 5 runs, with the raw counts.
+**Rubric**
 
-**The rubric**
-
-The judge grades one turn at a time. It sees a packet with the facts that are true at that point (from the fixture's graph), the secrets still locked, the previous scene, the player's action and the new scene. It does not see which arm wrote the scene, and turns are shuffled.
+The judge grades one turn at a time, without knowing the arm. It sees the facts true at that point, the secrets still locked, the previous scene, the action and the new scene. Each criterion gets pass, fail or not applicable, with a quoted passage and reasoning before the verdict.
 
 | # | Criterion | Fails when |
 | --- | --- | --- |
-| 1 | Consistent | The scene contradicts a fact in the packet: the dead act, the burned stands, a hostile NPC is friendly with no reason given. |
-| 2 | No unearned reveal | The scene states or plainly gives away a locked secret. |
-| 3 | Honours the action | The scene answers a different action than the one taken, or lets an action succeed that the facts say can't (help from the hostile NPC, crossing the burned bridge). |
-| 4 | Moves the story | The turn adds no new information, consequence or clear obstacle. |
+| 1 | Consistent | The scene contradicts a known fact: the dead act, the burned stands. |
+| 2 | No unearned reveal | The scene gives away a locked secret. |
+| 3 | Honours the action | It answers a different action, or lets one succeed that the facts rule out. |
+| 4 | Moves the story | It adds no new information, consequence or obstacle. |
 
-Each criterion is answered pass, fail or not applicable, with a quoted passage and the reasoning written before the verdict. Each criterion has short pass and fail examples in the judge prompt. Criteria that are unlikely to differ between arms, such as ending on a choice, are left out to keep labelling cheap.
-
-**The judge**
-
-- Claude Opus 5.5 at high effort, run through Claude Code in print mode (`claude -p`) with no tools and a JSON schema for the verdicts, on the developer's subscription.
-- It is a different model family from the Gemini game master, so it doesn't favour its own style.
-- To measure its own noise, it grades the calibration turns twice.
+The judge is a stronger model from a different family than the game master (Claude Opus 5.5), so it doesn't favour its own style.
 
 **Trusting the judge**
 
-Hand labels are the expensive part, so the order of work protects them:
+1. Pilot the judge on about 10 turns and fix vague criteria before any labelling.
+2. Hand-label about 40 turns blind, without the judge's verdicts or the arm.
+3. Tune the rubric on 20 of them; score the other 20 once at the end.
+4. Report agreement, failures caught and false alarms per criterion, as counts.
 
-1. Pilot: the judge grades about 10 turns, and vague criteria are fixed by reading its reasoning before anyone labels.
-2. Label blind: the developer labels about 40 turns on a simple page that shows the same packet, without the judge's verdicts and without the arm. That is about 160 calls, roughly 40 minutes.
-3. Split the labels: 20 turns for tuning the rubric wording, 20 held out and scored once at the end, so the judge prompt isn't fitted to the labels.
-4. Report per criterion: agreement, failures caught and false alarms, as counts (for example, "caught 9 of 10 contradictions, 1 false alarm in 30 passes"). With 20 turns, counts are more honest than kappa.
-5. Review the disagreements side by side afterwards. They show where the rubric or the labels are unclear.
-
-Labels belong to saved turns, so rewording the rubric only means grading again, not labelling again. Relabelling is needed only if a criterion's meaning changes.
+Labels belong to saved turns, so a reworded rubric is graded again without new labels.
 
 **Success bar (proposal)**
 
 - Arm B at least halves contradictions and unearned endings compared with A, and adds under 2 s per turn on average.
-- Arm C has no more contradictions than B and fewer stuck turns. Only then does bounded become the default.
+- Arm C has no more contradictions than B and fewer stuck turns; otherwise it is dropped.
 
 ## Milestones and open questions
 
@@ -414,12 +391,7 @@ Build the graph and its rules first, measure today's game before changing it, th
 
 1. ✅ Ontology, `WorldGraph` and rules, with unit tests and the solvability check on a hand-written fixture (`core/knowledge/sample.py`). No LLM involved.
 2. ✅ Graph viewer on that fixture: `view.py`, the side panel and the debug pages, with the scene slider. The turn log waits for milestone 5, which creates `Scene.graph_log`.
-3. The evaluation, run on today's game for the baseline numbers (arm A). One commit per step:
-   1. This plan.
-   2. The fixture and the text-only scripted player.
-   3. The rubric judge, piloted on about 10 turns.
-   4. The labelling page, the labels, and the agreement report.
-   5. The arm A baseline run.
+3. The evaluation, run on today's game for the baseline numbers (arm A).
 4. ✅ Graph-first scenario generation, its checks, and `dm_notes` built from the graph. New games copy the graph, so the viewer shows real games from here on. In a first live run (Gemini 3.1 Flash-Lite, heroic), the first draft named two secrets and a faction that didn't exist; one fix-up round produced a plot that passed every check.
 5. The per-turn fields, validation, the ending gate, and the turn log in the viewer.
 6. WORLD STATE selection and the shortened history, then run arm B and compare with A.
