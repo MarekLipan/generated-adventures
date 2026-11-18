@@ -17,6 +17,8 @@ narration. Overview in [README.md](README.md), structure and rules in
   tests, or in a git commit or tag to compare against.
 - When a change makes code, settings or docs unused, remove them in the same
   change.
+- When a change alters something the docs describe (README, `docs/`,
+  `CLAUDE.md`, `.env.example`), update those docs in the same change.
 
 ## Checks
 
