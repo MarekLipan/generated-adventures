@@ -4,9 +4,11 @@ import asyncio
 import logging
 import time
 from collections.abc import Callable
+from typing import Any
 
 from google.genai.errors import ClientError, ServerError
 from pydantic_ai import Agent, NativeOutput
+from pydantic_ai.exceptions import UnexpectedModelBehavior
 from pydantic_ai.messages import ModelMessage, ModelResponse
 from pydantic_ai.models import ModelRequestParameters
 from pydantic_ai.models.google import GoogleModel
@@ -58,9 +60,15 @@ def text_agent(output_type):
     Gemini rejects with a 400 ("missing thought_signature in functionCall parts").
     Native JSON output produces no function-call parts, so it sidesteps the issue
     entirely — and works the same way for the local OpenAI-compatible backends.
+
+    Replies are capped at MAX_OUTPUT_TOKENS, and an invalid reply is not sent back
+    for correction: call_with_retries asks again from scratch instead.
     """
     return Agent(
-        model=LoggedModel(get_text_model()), output_type=NativeOutput(output_type)
+        model=LoggedModel(get_text_model()),
+        output_type=NativeOutput(output_type),
+        model_settings=ModelSettings(max_tokens=MAX_OUTPUT_TOKENS),
+        output_retries=0,
     )
 
 
@@ -126,60 +134,63 @@ def _render_part(part) -> str:
     return game_log.pretty(str(content))
 
 
-# Retry configuration for API calls
+# --- Limits and retries ----------------------------------------------------------------
+
+# A scene reply is 900-1,400 tokens and a plot graph about 4,000, but Gemini
+# Flash-Lite sometimes repeats one phrase until its own 65k-token limit, which takes
+# about two minutes. This cap ends such a reply after about 30 seconds.
+MAX_OUTPUT_TOKENS = 16_384
+
+# A busy or rate-limited API (429, 500, 503): wait, then try again, backing off.
 MAX_RETRIES = 5
-
-
 RETRY_DELAY = 3  # seconds
+RETRY_BACKOFF = 2
+
+# An unusable reply (cut off, or not matching the schema) or a request that hangs:
+# ask again at once. A fresh request does better than sending the broken reply
+# back for correction.
+MAX_ATTEMPTS = 3
+# Per attempt. A scene takes under 10 s and a capped runaway reply about 35 s, but
+# a request can also stall for minutes with nothing coming back.
+REQUEST_TIMEOUT = 90  # seconds
 
 
-RETRY_BACKOFF = 2  # exponential backoff multiplier
+class GenerationError(RuntimeError):
+    """The text model kept returning replies the game can't use."""
 
 
-async def retry_on_overload(func: Callable, *args, **kwargs) -> any:
-    """Retry async function calls when the API is overloaded.
-
-    Retries on 503 (Service Unavailable) and 429 (Too Many Requests) errors
-    with exponential backoff.
-    """
-    last_exception = None
+async def call_with_retries(func: Callable, *args, **kwargs) -> Any:
+    """Call an agent, retrying a busy API and asking again after an unusable reply
+    or a request that took longer than REQUEST_TIMEOUT."""
     delay = RETRY_DELAY
-
-    for attempt in range(MAX_RETRIES):
+    busy = 0
+    unusable = 0
+    while True:
         try:
-            return await func(*args, **kwargs)
+            return await asyncio.wait_for(func(*args, **kwargs), REQUEST_TIMEOUT)
         except (ServerError, ClientError) as e:
-            last_exception = e
-            # Check if it's a retryable error (503, 429, or 500)
-            if hasattr(e, "status_code"):
-                status_code = e.status_code
-            elif hasattr(e, "code"):
-                status_code = e.code
-            else:
-                # Unknown error format, don't retry
+            status = getattr(e, "status_code", None) or getattr(e, "code", None)
+            busy += 1
+            if status not in (429, 500, 503) or busy >= MAX_RETRIES:
+                logger.error(f"API error {status} after {busy} attempt(s): {e}")
                 raise
-
-            if status_code in (503, 429, 500):
-                if attempt < MAX_RETRIES - 1:
-                    logger.warning(
-                        f"API error {status_code} on attempt {attempt + 1}/{MAX_RETRIES}. "
-                        f"Retrying in {delay} seconds..."
-                    )
-                    await asyncio.sleep(delay)
-                    delay *= RETRY_BACKOFF  # exponential backoff
-                else:
-                    logger.error(
-                        f"API error {status_code} after {MAX_RETRIES} attempts. Giving up."
-                    )
-                    raise
-            else:
-                # Non-retryable error (e.g., 400 Bad Request)
-                raise
-        except Exception as e:
-            # Unexpected error, don't retry
-            logger.error(f"Unexpected error during API call: {type(e).__name__}: {e}")
-            raise
-
-    # Should never reach here, but just in case
-    if last_exception:
-        raise last_exception
+            logger.warning(
+                f"API error {status} ({busy}/{MAX_RETRIES}), retrying in {delay}s"
+            )
+            await asyncio.sleep(delay)
+            delay *= RETRY_BACKOFF
+        except (UnexpectedModelBehavior, TimeoutError) as e:
+            unusable += 1
+            if unusable >= MAX_ATTEMPTS:
+                raise GenerationError(
+                    f"The text model returned no usable reply {unusable} times "
+                    "in a row."
+                ) from e
+            problem = (
+                f"no reply within {REQUEST_TIMEOUT}s"
+                if isinstance(e, TimeoutError)
+                else str(e)
+            )
+            logger.warning(
+                f"Unusable reply ({unusable}/{MAX_ATTEMPTS}), asking again: {problem}"
+            )

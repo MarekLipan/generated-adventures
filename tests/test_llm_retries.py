@@ -1,0 +1,135 @@
+"""Text calls: the output cap, retries, and a failed turn that leaves the game as it was.
+
+A runaway Gemini reply (one phrase repeated until the token limit) used to take two
+model calls of about two minutes each, then raise, and left the player's action
+recorded without its scene.
+"""
+
+import pytest
+from eval_fixture import build_fixture
+from google.genai.errors import ClientError
+from pydantic_ai.exceptions import UnexpectedModelBehavior
+from pydantic_ai.messages import ModelResponse, TextPart
+
+from generated_adventures.core import game, llm, persistence
+from generated_adventures.core.generation import scenes
+from generated_adventures.core.models import GeneratedScene, PromptType
+
+
+def _flaky(failures: list[Exception], result="done"):
+    """An async callable that raises the given errors in turn, then returns."""
+    calls = []
+
+    async def call(*args, **kwargs):
+        calls.append(args)
+        if len(calls) <= len(failures):
+            raise failures[len(calls) - 1]
+        return result
+
+    return call, calls
+
+
+async def test_an_unusable_reply_is_asked_again_from_scratch():
+    call, calls = _flaky([UnexpectedModelBehavior("cut off")] * 2)
+    assert await llm.call_with_retries(call, "prompt") == "done"
+    assert calls == [("prompt",)] * 3  # the same request, not a correction
+
+
+async def test_unusable_replies_give_up_with_a_clear_error():
+    call, calls = _flaky([UnexpectedModelBehavior("cut off")] * llm.MAX_ATTEMPTS)
+    with pytest.raises(llm.GenerationError, match="no usable reply 3 times"):
+        await llm.call_with_retries(call, "prompt")
+    assert len(calls) == llm.MAX_ATTEMPTS
+
+
+async def test_a_hung_request_is_cut_off_and_asked_again(monkeypatch):
+    import asyncio
+
+    monkeypatch.setattr(llm, "REQUEST_TIMEOUT", 0.05)
+    calls = []
+
+    async def hangs_once():
+        calls.append(1)
+        if len(calls) == 1:
+            await asyncio.sleep(10)
+        return "done"
+
+    assert await llm.call_with_retries(hangs_once) == "done"
+    assert len(calls) == 2
+
+
+async def test_a_busy_api_is_retried_but_a_bad_request_is_not(monkeypatch):
+    monkeypatch.setattr(llm, "RETRY_DELAY", 0)
+    busy = ClientError(429, {"error": {"message": "slow down", "status": "RATE"}})
+    call, calls = _flaky([busy, busy])
+    assert await llm.call_with_retries(call) == "done"
+    assert len(calls) == 3
+
+    bad = ClientError(400, {"error": {"message": "bad", "status": "INVALID"}})
+    call, calls = _flaky([bad])
+    with pytest.raises(ClientError):
+        await llm.call_with_retries(call)
+    assert len(calls) == 1
+
+
+async def test_agent_caps_the_reply_and_does_not_send_it_back(monkeypatch):
+    from pydantic_ai.models.function import FunctionModel
+    from pydantic_ai.profiles import ModelProfile
+
+    seen = []
+
+    def broken(messages, info):
+        seen.append(info.model_settings)
+        return ModelResponse(parts=[TextPart('{"scene_text": "and hope, and hope')])
+
+    model = FunctionModel(
+        broken, profile=ModelProfile(supports_json_schema_output=True)
+    )
+    monkeypatch.setattr(llm, "get_text_model", lambda: model)
+
+    with pytest.raises(UnexpectedModelBehavior):
+        await llm.text_agent(GeneratedScene).run("Next scene, please.")
+    assert len(seen) == 1  # no correction round with the broken reply
+    assert seen[0]["max_tokens"] == llm.MAX_OUTPUT_TOKENS
+
+
+@pytest.fixture
+def fixture_game(monkeypatch):
+    """The evaluation save, in memory, with saving switched off."""
+    scenario, saved = build_fixture()
+    monkeypatch.setitem(game.games, saved.id, saved)
+    monkeypatch.setattr(game, "get_scenario_from_game", lambda game_id: scenario)
+    monkeypatch.setattr(persistence, "save_game", lambda g: None)
+    return saved
+
+
+async def test_a_failed_turn_leaves_the_game_unchanged(fixture_game, monkeypatch):
+    async def fails(**kwargs):
+        raise llm.GenerationError("unusable reply 3 times in a row")
+
+    monkeypatch.setattr(scenes, "generate_next_scene", fails)
+    before = fixture_game.model_dump()
+
+    with pytest.raises(llm.GenerationError):
+        await game.advance_scene(fixture_game.id, "We ask Joss about the lantern.")
+    assert fixture_game.model_dump() == before
+
+
+async def test_a_turn_records_its_action_with_its_scene(fixture_game, monkeypatch):
+    seen = {}
+
+    async def succeeds(**kwargs):
+        seen.update(kwargs)
+        scene = scenes._make_scene(
+            7, "Joss lights the lantern.", PromptType(type="action", prompt_text="?")
+        )
+        return scene, kwargs["characters"], kwargs["existing_assets"], {}
+
+    monkeypatch.setattr(scenes, "generate_next_scene", succeeds)
+    action = "We ask Joss about the lantern."
+
+    await game.advance_scene(fixture_game.id, action)
+
+    assert fixture_game.player_actions[-1] == action
+    assert len(fixture_game.player_actions) == len(fixture_game.scenes) - 1
+    assert seen["conversation_history"][-1]["player_action"] == action

@@ -5,7 +5,7 @@ import logging
 
 from ..character_updates import apply_character_updates, format_inventory
 from ..image_backends import ImageGenerator
-from ..llm import retry_on_overload, text_agent
+from ..llm import call_with_retries, text_agent
 from ..media import (
     ASSET_DIR,
     frame_subjects,
@@ -247,7 +247,7 @@ async def _run_scene(
     parallel.
     """
     agent = text_agent(GeneratedScene)
-    result = await retry_on_overload(agent.run, prompt)
+    result = await call_with_retries(agent.run, prompt)
     generated = result.output
 
     # Log generated scene details

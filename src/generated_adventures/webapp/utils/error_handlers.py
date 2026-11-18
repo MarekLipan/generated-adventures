@@ -33,8 +33,8 @@ def show_api_error(
                 "text-sm text-red-300 mb-4 font-mono"
             )
             ui.label(
-                "This may be due to API overload or connectivity issues. "
-                "Please try again in a moment."
+                "This can happen when the AI service is busy or sends back a reply "
+                "the game can't use. Nothing was lost, so you can try again."
             ).classes("text-gray-400 text-sm mb-4")
 
             if retry_callback:

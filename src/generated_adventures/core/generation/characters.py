@@ -4,7 +4,7 @@ import asyncio
 import logging
 import pathlib
 
-from ..llm import retry_on_overload, text_agent
+from ..llm import call_with_retries, text_agent
 from ..media import (
     IMAGE_DIR,
     generate_hero_portrait_sync,
@@ -119,7 +119,7 @@ For each archetype provide:
 
 Make them diverse, world-appropriate, and exciting — WITHOUT spoiling anything.
 """
-    result = await retry_on_overload(agent.run, prompt)
+    result = await call_with_retries(agent.run, prompt)
     archetypes = result.output.archetypes
     logger.info(f"=== {len(archetypes)} Archetypes Generated ===")
     logger.info(f"Archetypes: {[a.name for a in archetypes]}")
@@ -224,7 +224,7 @@ Provide:
 
 Make the hero distinctive, memorable, and a natural fit for both the archetype and the scenario.
 """
-    result = await retry_on_overload(agent.run, prompt)
+    result = await call_with_retries(agent.run, prompt)
     return result.output
 
 

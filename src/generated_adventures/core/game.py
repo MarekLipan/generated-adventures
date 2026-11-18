@@ -182,7 +182,9 @@ def get_current_scene(game_id: str) -> Scene | None:
 async def advance_scene(game_id: str, player_action: str | None) -> Scene | None:
     """Generate and append the next scene based on a player's action.
 
-    Returns the newly-created Scene, or None on error.
+    Returns the newly-created Scene, or None when the game or its scenario is
+    missing. If generation fails, the game is left exactly as it was, so the
+    player can send the same action again.
     """
     game_state = get_game_state(game_id)
     if not game_state:
@@ -191,9 +193,10 @@ async def advance_scene(game_id: str, player_action: str | None) -> Scene | None
     last_scene = get_current_scene(game_id)
     last_id = last_scene.id if last_scene else 0
 
-    # Record action for history
+    # The action counts as taken only once its scene exists.
+    actions = list(game_state.player_actions)
     if player_action is not None:
-        game_state.player_actions.append(player_action)
+        actions.append(player_action)
         game_log.record(
             f"Player action after scene {last_id}", {"action": player_action}, game_id
         )
@@ -208,9 +211,7 @@ async def advance_scene(game_id: str, player_action: str | None) -> Scene | None
                 "scene_text": scene.text,
                 "prompt": scene.prompt,
                 "shot": scene.shot,
-                "player_action": game_state.player_actions[i]
-                if i < len(game_state.player_actions)
-                else None,
+                "player_action": actions[i] if i < len(actions) else None,
             }
         )
 
@@ -237,6 +238,7 @@ async def advance_scene(game_id: str, player_action: str | None) -> Scene | None
         art_style=game_state.art_style,
         scale=scenario.scale or "any",
     )
+    game_state.player_actions = actions
     game_state.scenes.append(next_scene)
     game_state.characters = updated_characters  # Update character states
     game_state.assets = updated_assets  # Update assets

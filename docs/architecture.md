@@ -230,7 +230,7 @@ All code lives in `src/generated_adventures/`.
 | `core/character_updates.py` | Applies a scene's health, stat, skill and inventory changes to the party. |
 | `core/knowledge/` | The story knowledge graph: ontology, timed facts, plot rules and checks, graph-first scenario plots, and what the debug graph viewer draws. See [knowledge-graph.md](knowledge-graph.md). |
 | `core/names.py` | Tolerant name matching, since LLMs don't always spell names the same way. |
-| `core/llm.py` | The text model (Gemini or an OpenAI-compatible server) and the retry policy. Every call goes through `LoggedModel`. |
+| `core/llm.py` | The text model (Gemini or an OpenAI-compatible server) and the retry policy: replies are capped in length and time, a busy API is retried with backoff, and an unusable reply is asked again from scratch. Every call goes through `LoggedModel`. |
 | `core/game_log.py` | The game log: every text-model prompt and reply, image request and final image prompt, and player action, per game in `data/logs/games/<game_id>.log`. The process log goes to `data/logs/app.log`. |
 | `core/media.py` | Shared image and voice model instances, media folders, scene and portrait rendering. |
 | `core/image_backends.py` | The image backend interface and `SceneSubject` (who is in frame, doing what, where, with which reference), Gemini, and the HTTP client for `image_server`. |

@@ -10,7 +10,7 @@ from ..knowledge.plot import (
     plot_size,
     render_dm_notes,
 )
-from ..llm import retry_on_overload, text_agent
+from ..llm import call_with_retries, text_agent
 from ..models import (
     GeneratedLocation,
     GeneratedLocationList,
@@ -197,7 +197,7 @@ Create a scenario that is fresh, engaging, and distinctly different from existin
 Make it playable, fun, and full of opportunities for player choice and creativity.
 """
 
-    result = await retry_on_overload(agent.run, prompt)
+    result = await call_with_retries(agent.run, prompt)
     generated = result.output
     graph, problems = build_plot_graph(generated.plot)
     for attempt in range(1, MAX_PLOT_FIXES + 1):
@@ -207,7 +207,7 @@ Make it playable, fun, and full of opportunities for player choice and creativit
             f"Scenario plot has {len(problems)} problems, asking for a fix "
             f"({attempt}/{MAX_PLOT_FIXES}): {problems}"
         )
-        result = await retry_on_overload(
+        result = await call_with_retries(
             agent.run, _fix_prompt(problems), message_history=result.all_messages()
         )
         generated = result.output
@@ -279,7 +279,7 @@ For each location, provide:
 
 Make each location visually distinct, and true to its description above.
 """
-    result = await retry_on_overload(agent.run, prompt)
+    result = await call_with_retries(agent.run, prompt)
     detailed: dict[str, GeneratedLocation] = {
         normalize_name(loc.name): loc for loc in result.output.locations
     }

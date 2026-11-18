@@ -460,7 +460,10 @@ async def start_adventure(main_container, game_id: str):
                             error=e,
                             title="Error Generating Scene",
                             message="The Dungeon Master encountered an issue while crafting the story.",
-                            retry_callback=lambda: render_scene(game_state.scenes[-1]),
+                            # The game is unchanged, so the same action can go again.
+                            retry_callback=lambda: asyncio.create_task(
+                                on_submit(chosen=player_action)
+                            ),
                         )
 
                 if party_choice_options:

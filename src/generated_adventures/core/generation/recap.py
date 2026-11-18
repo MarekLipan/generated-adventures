@@ -2,7 +2,7 @@
 
 import logging
 
-from ..llm import retry_on_overload, text_agent
+from ..llm import call_with_retries, text_agent
 from ..models import (
     Character,
     RecapResponse,
@@ -97,7 +97,7 @@ Return your response in the RecapResponse format with both recap_text and scene_
 """
 
     try:
-        result = await retry_on_overload(agent.run, prompt)
+        result = await call_with_retries(agent.run, prompt)
         recap_response = result.output
         logger.info(
             f"Successfully generated recap ({len(recap_response.recap_text)} chars, {len(recap_response.scene_summaries)} scene summaries)"
