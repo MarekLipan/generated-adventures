@@ -31,6 +31,16 @@ uv run pyrefly check
 uv run pytest                  # live tests are opt-in: pytest -m live
 ```
 
+## Versions and commits
+
+- Keep commits small: one finished, checked step each.
+- A commit that changes how the game behaves bumps `version` in
+  `pyproject.toml`: the minor number for a new feature or a change that breaks
+  old saves, the patch number for a fix. Docs, tests, scripts and CI alone don't
+  bump it.
+- After a bump, run `uv lock` so `uv sync --locked` still passes, and tag the
+  commit `vX.Y.Z`.
+
 ## Rules
 
 - Player photos are sensitive and never leave the machine: they only go to the
