@@ -69,13 +69,12 @@ explicit = true
 local-image = [
     "accelerate>=1.12.0",
     "diffusers>=0.43.0",
-    "gguf>=0.10.0",
     "safetensors>=0.7.0",
     "torch>=2.7.0",
     "torchvision>=0.22.0",
     "transformers>=5.23.0",
-    # 4-bit/8-bit quantization for the Klein CUDA path. No macOS wheels; the
-    # bitsandbytes path only runs on CUDA anyway.
+    # 4-bit quantization for FLUX 3 on CUDA. No macOS wheels; it only runs on
+    # CUDA anyway.
     "bitsandbytes>=0.48.0; sys_platform != 'darwin'",
 ]
 # Kokoro-82M narration via onnxruntime, on the CPU so it runs alongside image

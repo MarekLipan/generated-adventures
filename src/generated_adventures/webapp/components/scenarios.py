@@ -89,10 +89,10 @@ async def show_scenarios(main_container, game_id: str):
                                 ui.label(scenario.name).classes(
                                     "text-h6 font-bold fantasy-text-gold"
                                 )
-                                genre = getattr(scenario, "genre", "") or ""
+                                genre = scenario.genre
                                 if genre:
                                     ui.label(genre).classes("genre-badge")
-                                scale_key = getattr(scenario, "scale", "") or ""
+                                scale_key = scenario.scale
                                 if scale_key and scale_key != "any":
                                     ui.label(
                                         scale_options.get(scale_key, scale_key)

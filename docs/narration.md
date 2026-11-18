@@ -51,5 +51,5 @@ deliberately.
 - Narration is **optional**: if the model files are missing or a backend fails
   to initialize, the game logs a warning and continues silently (no audio).
 - The model loads once (lazy singleton in `core/media.py`) and stays warm.
-- On a local-GPU image setup (`IMAGE_PROVIDER=flux-klein`), Kokoro deliberately
+- On a local-GPU image setup (`IMAGE_PROVIDER=flux3-klein`), Kokoro deliberately
   stays on the CPU so it doesn't contend with FLUX for VRAM.

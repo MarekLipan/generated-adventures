@@ -250,84 +250,9 @@ Make it playable, fun, and full of opportunities for player choice and creativit
 
 
 async def generate_initial_locations(
-    scenario_name: str,
-    scenario_details: str | None = None,
-    graph: WorldGraph | None = None,
-) -> dict[str, Location]:
-    """Generates initial set of locations for the adventure.
-
-    Args:
-        scenario_name: Name of the scenario
-        scenario_details: Optional markdown details about the scenario
-        graph: The game's story graph. When it has locations, those exact places
-            get visual detail and keep their graph ids, instead of new ones being
-            invented.
-
-    Returns:
-        Dictionary mapping location IDs to Location objects
-    """
-    if graph is not None and graph.of_type("location"):
-        return await _detail_graph_locations(scenario_name, scenario_details, graph)
-
-    agent = text_agent(GeneratedLocationList)
-
-    logger.info(f"Generating initial locations for scenario: {scenario_name}")
-
-    # Build context-aware prompt
-    context_section = ""
-    if scenario_details:
-        context_section = f"""
-SCENARIO CONTEXT:
-{scenario_details}
-
-Use the above scenario details to create locations that fit naturally into this world and support the plot/quest.
-
-"""
-
-    prompt = f"""
-Generate 4-6 diverse and memorable locations for a fantasy adventure named '{scenario_name}'.
-These locations will serve as settings for scenes throughout the adventure.
-
-{context_section}For each location, provide:
-- name: Memorable name (e.g., "The Crimson Tavern", "Shadowfen Swamp", "Dragon's Peak Summit")
-- location_type: One of: indoor, outdoor, underground, aerial, aquatic, mystical
-- description: Extensive physical description (3-5 sentences) including architecture/terrain, materials, scale, layout
-- key_features: 3-5 distinctive features that make this location unique and memorable
-- atmosphere: The general mood and feel (1-2 sentences)
-- lighting_default: Default lighting conditions (e.g., "torch-lit", "moonlit", "bright daylight", "bioluminescent glow")
-
-Make each location visually distinct and narratively useful. Include a mix of location types (indoor/outdoor/etc).
-Ensure locations support different story beats: safe havens, dangerous areas, mysterious places, social hubs, etc.
-"""
-    result = await retry_on_overload(agent.run, prompt)
-    generated_locations = result.output.locations
-
-    logger.info(f"=== {len(generated_locations)} Initial Locations Generated ===")
-    logger.info(f"Locations: {result.output.model_dump_json(indent=2)}")
-
-    # Convert to Location objects with IDs
-    locations_dict: dict[str, Location] = {}
-    for gen_loc in generated_locations:
-        location = Location(
-            name=gen_loc.name,
-            location_type=gen_loc.location_type,
-            description=gen_loc.description,
-            key_features=gen_loc.key_features,
-            atmosphere=gen_loc.atmosphere,
-            lighting_default=gen_loc.lighting_default,
-        )
-        locations_dict[location.id] = location
-        logger.info(
-            f"Created location '{location.name}' (ID: {location.id}, Type: {location.location_type})"
-        )
-
-    return locations_dict
-
-
-async def _detail_graph_locations(
     scenario_name: str, scenario_details: str | None, graph: WorldGraph
 ) -> dict[str, Location]:
-    """Visual detail for the story graph's own locations, keyed by their graph ids.
+    """Visual detail for the story graph's locations, keyed by their graph ids.
 
     Sharing ids means the graph and the image pipeline point at the same place.
     A location the model skips still gets a plain entry from the graph.

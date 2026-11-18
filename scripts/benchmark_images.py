@@ -3,8 +3,7 @@
 
 Renders party portraits, a single-character scene and a multi-character scene,
 then prints how long each step took. It uses the IMAGE_PROVIDER and device
-settings from .env, so the same script benchmarks FLUX 3 or FLUX.2 Klein, on the
-Mac (MPS) or the CUDA desktop (bitsandbytes).
+settings from .env, so the same script measures whichever machine it runs on.
 
     uv run python scripts/benchmark_images.py             # two characters
     uv run python scripts/benchmark_images.py --party 3   # three-character scene
@@ -118,8 +117,7 @@ def main() -> int:
         )
 
     device = getattr(generator, "device", "n/a")
-    gguf = settings.FLUX_KLEIN_GGUF_TRANSFORMER.split(":")[-1] or "none"
-    print(f"\nprovider={settings.IMAGE_PROVIDER}  device={device}  gguf={gguf}")
+    print(f"\nprovider={settings.IMAGE_PROVIDER}  device={device}")
     for label, seconds, ok in timings:
         print(f"  {label:32s} {seconds:7.1f}s  {'ok' if ok else 'FAILED'}")
     print(f"  output: {args.out}/")

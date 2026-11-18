@@ -1,6 +1,6 @@
 # Local image server
 
-Runs the image model (FLUX 3 Image Klein, or FLUX.2 Klein) as a standalone HTTP service
+Runs the image model (FLUX 3 Image Klein) as a standalone HTTP service
 that loads the model **once**, keeps it warm on the GPU, and serves generation on
 request. The game becomes a thin client, so it holds no model and no GPU — and any
 device on the same network can use the same endpoint.
@@ -19,7 +19,7 @@ On the GPU machine, set the backend to host and start it:
 
 ```bash
 # In the server's environment (.env), host the fast local backend:
-#   IMAGE_PROVIDER=flux3-klein   (or flux-klein for FLUX.2)
+#   IMAGE_PROVIDER=flux3-klein
 uv run adventures-image-server
 ```
 

@@ -129,7 +129,7 @@ async def _on_style_chosen(
         scenario = game_flow.get_scenario_for_game(game_id)
         scenario_details = scenario.dm_notes if scenario else None
         # Match hero stature to the scenario's stakes (aspiring locals vs legends).
-        scenario_scale = getattr(scenario, "scale", "") or "any"
+        scenario_scale = (scenario.scale if scenario else "") or "any"
         archetypes = await game_flow.generate_archetypes(
             scenario_name=scenario_name,
             scenario_details=scenario_details,
@@ -332,7 +332,7 @@ async def _do_generate_hero(
             photo_path=photo_path,
             custom_name=custom_name,
             gender=gender_holder.get("value", "unspecified"),
-            scale=getattr(scenario, "scale", "") or "any",
+            scale=(scenario.scale if scenario else "") or "any",
         )
     except Exception as e:
         logger.error(f"Error generating hero: {e}", exc_info=True)

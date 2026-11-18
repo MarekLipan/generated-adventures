@@ -29,7 +29,6 @@ ShotName = Literal[
     "lone_figure",
     "group",
     "discovery",
-    "custom",
 ]
 
 # How many recent shots the writer is shown, to keep it from repeating one.
@@ -51,7 +50,7 @@ class Shot:
 
     when: str  # when to use it, for the writer
     camera: str  # the camera, for the image model
-    slots: tuple[Slot, ...] = ()
+    slots: tuple[Slot, ...]
     # Figures beyond the slots: this box, shifted sideways by `extra_step` each.
     extra: Box = (300, 40, 620, 150)
     extra_step: int = 120
@@ -209,20 +208,16 @@ SHOTS: dict[str, Shot] = {
         extra_note="at the other frame edge, partly cut off",
         figures="the object plus 0-2 figures",
     ),
-    "custom": Shot(
-        when="none of the above fits; give every figure your own box",
-        camera="",
-    ),
 }
 
 
 def layout(shot: str | None, count: int) -> list[tuple[Box, str]] | None:
     """(box, staging note) for each of `count` figures, in the shot's slot order.
 
-    None for "custom" or an unknown shot: the writer's own boxes are used then.
+    None for an unknown shot (or none): the renderer then places them side by side.
     """
     framing = SHOTS.get(shot or "")
-    if framing is None or not framing.slots:
+    if framing is None:
         return None
     placed = [(slot.box, slot.note) for slot in framing.slots[:count]]
     for k in range(count - len(placed)):
@@ -235,7 +230,7 @@ def layout(shot: str | None, count: int) -> list[tuple[Box, str]] | None:
 
 
 def camera(shot: str | None) -> str:
-    """The camera line for the image model, or "" for custom/unknown shots."""
+    """The camera line for the image model, or "" for an unknown shot."""
     framing = SHOTS.get(shot or "")
     return framing.camera if framing else ""
 
@@ -245,9 +240,8 @@ def shot_menu() -> str:
     lines = []
     for name, framing in SHOTS.items():
         line = f"  - {name}: {framing.when}."
-        if framing.slots:
-            order = "; ".join(f"{i}) {s.role}" for i, s in enumerate(framing.slots, 1))
-            line += f" List image_subjects in this order: {order}; then anyone else."
+        order = "; ".join(f"{i}) {s.role}" for i, s in enumerate(framing.slots, 1))
+        line += f" List image_subjects in this order: {order}; then anyone else."
         if framing.figures:
             line += f" Suits {framing.figures}."
         lines.append(line)

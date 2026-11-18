@@ -132,7 +132,6 @@ Generate the scenario as a graph in structured output and build `dm_notes` from 
 - When a game starts, `start_game_graph` copies the graph, replaces the placeholder with one hero node per character (each inheriting the attitudes), puts the heroes at the opening location and marks it discovered in the opening scene. A replayed scenario starts fresh.
 - `character_names` (the cross-adventure name de-dup) comes from the graph's NPC, location and faction names instead of a list the model writes.
 - `generate_initial_locations` adds visual detail to the graph's own locations and keeps their graph ids as `Location` ids, so the graph and the image pipeline point at the same place. A location the model skips still gets a plain entry from its plot description.
-- Scenarios from before the graph have an empty `plot_graph`, and their games play exactly as before.
 
 **Checks in code after generation** (`build_plot_graph` collects every problem; on any, the model gets the list in a follow-up message and returns the whole scenario fixed, up to 2 times. A plot that still fails is kept with a logged warning, since nothing enforces the rules during play until milestone 5.)
 

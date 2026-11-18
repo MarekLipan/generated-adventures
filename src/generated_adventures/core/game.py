@@ -117,9 +117,8 @@ async def generate_opening_scene(game_id: str):
     # Convert party characters to assets for visual consistency
     convert_party_characters_to_assets(game_id)
 
-    # This game's story graph: a fresh copy of the scenario's plot with the real
-    # heroes. Scenarios from before the graph existed have none, and play as before.
-    if game.world_graph.is_empty() and not scenario.plot_graph.is_empty():
+    # This game's story graph: a fresh copy of the scenario's plot with the real heroes.
+    if game.world_graph.is_empty():
         game.world_graph = start_game_graph(
             scenario.plot_graph,
             [c.name for c in game.characters],
@@ -149,7 +148,7 @@ async def generate_opening_scene(game_id: str):
         game.locations,
         scene_id=OPENING_SCENE_ID,
         art_style=game.art_style,
-        scale=getattr(scenario, "scale", "") or "any",
+        scale=scenario.scale or "any",
     )
     game.scenes.append(opening_scene)
     game.characters = updated_characters  # Update character states
@@ -236,7 +235,7 @@ async def advance_scene(game_id: str, player_action: str | None) -> Scene | None
         existing_assets=game_state.assets,
         existing_locations=game_state.locations,
         art_style=game_state.art_style,
-        scale=getattr(scenario, "scale", "") or "any",
+        scale=scenario.scale or "any",
     )
     game_state.scenes.append(next_scene)
     game_state.characters = updated_characters  # Update character states

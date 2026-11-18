@@ -27,23 +27,8 @@ def _rows(caption: str) -> list[dict]:
     return json.loads(caption[caption.rindex(" [{") + 1 :])
 
 
-# --- The scene writer's boxes ---------------------------------------------------
-
-
-def test_a_bad_box_from_the_writer_is_dropped_not_fatal():
-    assert ImageSubject(name="Kaelo", box=[0, 500.4, 1000, 1000]).box == [
-        0,
-        500,
-        1000,
-        1000,
-    ]
-    assert (
-        ImageSubject(name="Kaelo", box=[500, 0, 100, 1000]).box is None
-    )  # upside down
-    assert ImageSubject(name="Kaelo", box=[0, 0, 1200, 900]).box is None  # off the grid
-    assert ImageSubject(name="Kaelo", box=[1, 2, 3]).box is None
-    # A bare name still works.
-    assert TypeAdapter(ImgSubject).validate_python("Kaelo").box is None
+def test_a_bare_name_is_a_subject():
+    assert TypeAdapter(ImgSubject).validate_python("Kaelo").name == "Kaelo"
 
 
 # --- Matching subjects to assets --------------------------------------------------
@@ -68,13 +53,11 @@ def _assets(tmp_path):
     }
 
 
-def test_framed_subjects_keep_actions_boxes_and_unknown_names(tmp_path):
+def test_framed_subjects_keep_actions_and_unknown_names(tmp_path):
     assets = _assets(tmp_path)
     framed = media.frame_subjects(
         [
-            ImageSubject(
-                name="Kaelo the Scavenger", action="looms", box=[0, 500, 1000, 1000]
-            ),
+            ImageSubject(name="Kaelo the Scavenger", action="looms"),
             ImageSubject(name="Marek", action="stares up"),
             ImageSubject(name="Elias", action="grips the bars"),
         ],
@@ -86,7 +69,7 @@ def test_framed_subjects_keep_actions_boxes_and_unknown_names(tmp_path):
         ("Marek", "player_marek"),
         ("Elias", None),  # no asset: drawn from text alone
     ]
-    assert framed[0].action == "looms" and framed[0].box == [0, 500, 1000, 1000]
+    assert framed[0].action == "looms"
 
 
 def test_no_direction_frames_every_visible_asset_and_empty_frames_none(tmp_path):
@@ -119,18 +102,17 @@ def test_scene_image_request_links_each_subject_to_its_reference(tmp_path, monke
         "The Beacon",
         assets=assets,
         framed=[
-            media.FramedSubject("Kaelo the Scavenger", "looms", None, "kaelo"),
-            media.FramedSubject(
-                "Marek", "stares up", [400, 70, 930, 330], "player_marek"
-            ),
+            media.FramedSubject("Kaelo the Scavenger", "looms", "kaelo"),
+            media.FramedSubject("Marek", "stares up", "player_marek"),
         ],
+        shot="looming_threat",
     )
 
     # One reference allowed: the hero wins it; Kaelo is still drawn, from text.
     assert seen["reference_images"] == [tmp_path / "player_marek.png"]
     kaelo, marek = seen["subjects"]
     assert (kaelo.reference, kaelo.description) == (None, "Kaelo the Scavenger's look")
-    assert (marek.reference, marek.box) == (0, [400, 70, 930, 330])
+    assert (marek.reference, marek.box) == (0, [380, 60, 900, 320])
 
 
 # --- FLUX 3 captions --------------------------------------------------------------

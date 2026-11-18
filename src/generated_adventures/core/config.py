@@ -13,7 +13,7 @@ class Settings(BaseSettings):
     # A relative path resolves against the working directory.
     DATA_DIR: pathlib.Path = pathlib.Path("data")
 
-    # Hugging Face token for downloading gated models (e.g. FLUX.2 Klein).
+    # Hugging Face token for downloading gated models (FLUX 3 Image Klein).
     HUGGING_FACE_HUB_TOKEN: str = ""
 
     # Required when LLM_PROVIDER, IMAGE_PROVIDER or TTS_PROVIDER is "gemini".
@@ -35,24 +35,21 @@ class Settings(BaseSettings):
     LLM_API_KEY: str = "ollama"
 
     # Image generation backend configuration
-    # - "flux3-klein":     FREE, fully local. FLUX 3 Image Klein: places each
+    # - "flux3-klein":     FREE, fully local. FLUX 3 Image Klein places each
     #                      referenced character in its own box, so scenes can have
-    #                      depth and scale (see FLUX3_* below). The default.
-    # - "flux-klein":      FREE, fully local. FLUX.2 Klein [9B or 4B], the previous
-    #                      backend: faster, but characters tend to stand side by side.
-    # - "gemini":          Cloud API (requires GOOGLE_API_KEY).
+    #                      depth and scale (see FLUX3_* below).
+    # - "gemini":          Cloud API (requires GOOGLE_API_KEY), for machines without
+    #                      a suitable GPU.
     # - "http":            Local image server (this app's image_server.py) that
     #                      keeps a model warm and runs generation over HTTP. The game
     #                      becomes a thin client — see IMAGE_SERVER_URL below.
-    IMAGE_PROVIDER: Literal["flux3-klein", "flux-klein", "gemini", "http"] = (
-        "flux3-klein"
-    )
+    IMAGE_PROVIDER: Literal["flux3-klein", "gemini", "http"] = "flux3-klein"
 
     # Privacy guardrail: never upload reference images (including players' profile
-    # photos) to a CLOUD image backend unless explicitly enabled. Local backends
-    # (flux3-klein, flux-klein) run on-device and are unaffected. When False
-    # (default), the Gemini image backend generates text-to-image only and drops
-    # any reference photos, so player photos never leave the machine by accident.
+    # photos) to a CLOUD image backend unless explicitly enabled. The local backend
+    # (flux3-klein) runs on-device and is unaffected. When False (default), the
+    # Gemini image backend generates text-to-image only and drops any reference
+    # photos, so player photos never leave the machine by accident.
     ALLOW_CLOUD_IMAGE_UPLOAD: bool = False
 
     # Model id for IMAGE_PROVIDER="gemini". Preview ids are retired once a model
@@ -60,18 +57,15 @@ class Settings(BaseSettings):
     # config: a retirement is a one-line .env change, not a code change.
     GEMINI_IMAGE_MODEL: str = "gemini-2.5-flash-image"
 
-    # Load local image models from the on-disk HuggingFace cache only, without
-    # contacting the Hub. True (default) once the models are downloaded: startup
-    # is fully offline (no network waits), and — importantly — a transient Hub
-    # outage (e.g. a 504 on the model metadata check) can no longer throw during
-    # the quantized load and silently drop the fast NF4 pipeline down to the slow
-    # bfloat16 + sequential-CPU-offload fallback. Set False only when downloading
-    # a model for the very first time.
+    # Load the local image model from the on-disk Hugging Face cache only, without
+    # contacting the Hub. True (default) once the model is downloaded: startup is
+    # fully offline, and a transient Hub outage can't break the load. Set False
+    # only when downloading the model for the first time.
     IMAGE_HF_OFFLINE: bool = True
 
-    # Let the bfloat16 Klein pipeline offload weights to CPU when it does not fit
-    # in VRAM / unified memory. Slower, but avoids out-of-memory. The CUDA
-    # bitsandbytes and GGUF paths manage placement themselves.
+    # Without 4-bit quantization (FLUX3_QUANTIZATION="none"), let a CUDA card
+    # offload weights to the CPU when the model does not fit in VRAM. Slower, but
+    # avoids running out of memory.
     IMAGE_ENABLE_CPU_OFFLOAD: bool = True
 
     # Device configuration (auto, cuda, mps, cpu)
@@ -82,7 +76,7 @@ class Settings(BaseSettings):
     # each one and gives it a box. The repo is gated: accept the licence on its
     # Hugging Face page once. Only the transformer, text encoder and VAE are
     # downloaded (~19 GB); the optional 9B prompt upsampler is not used, because the
-    # scene writer already supplies the boxes.
+    # scene's shot (core/shots.py) already supplies the boxes.
     FLUX3_MODEL: str = "black-forest-labs/flux-3-image-klein"
     # The step-distilled model is trained for 16 steps.
     FLUX3_NUM_INFERENCE_STEPS: int = 16
@@ -92,86 +86,20 @@ class Settings(BaseSettings):
     # without offload). Other devices always load bf16.
     FLUX3_QUANTIZATION: Literal["none", "nf4"] = "nf4"
 
-    # FLUX.2 Klein (IMAGE_PROVIDER="flux-klein"), the previous local backend.
-    # Distilled model with native multi-image reference support.
-    # 9B distilled: 4 steps, guidance ~3.5. 4B base: ~50 steps, guidance ~3.5.
-    FLUX_KLEIN_MODEL: str = "black-forest-labs/FLUX.2-klein-9B"
-    FLUX_KLEIN_GUIDANCE_SCALE: float = 3.5
-    # 4 for 9B distilled model; set to 50 if using 4B base (non-distilled).
-    FLUX_KLEIN_NUM_INFERENCE_STEPS: int = 4
-
-    # bitsandbytes quantization for the Klein backend (CUDA only).
-    # Klein loads a 9B transformer (~18 GB bf16) AND a Qwen3-8B text encoder
-    # (~16 GB bf16). On a <24 GB card neither module fits, so the bf16 pipeline
-    # falls back to slow layer-by-layer sequential CPU offload (~30-66 s/image).
-    # Quantizing BOTH modules with bitsandbytes lets model-level offload keep the
-    # active module resident, cutting generation to ~12-20 s/image at the same
-    # visual quality. NF4 is near-lossless here and fits with room to spare.
-    # - "nf4":  4-bit NormalFloat (~5.3 GB transformer, ~4.5 GB encoder) — recommended.
-    # - "int8": 8-bit (higher fidelity, ~9.5 GB transformer — tighter on 10 GB cards).
-    # - "none": full bfloat16 (uses sequential CPU offload on small cards).
-    # NOTE: on CUDA, on-the-fly GGUF and optimum-quanto are far slower or crash on
-    # the current torch/CUDA build; bitsandbytes has fast kernels. GGUF is the MPS
-    # path instead (see FLUX_KLEIN_GGUF_TRANSFORMER).
-    FLUX_KLEIN_QUANTIZATION: Literal["none", "nf4", "int8"] = "nf4"
-
-    # Pre-quantized GGUF transformer for Klein, as "repo_id:filename".
-    # The file is resolved from the Hugging Face cache (see IMAGE_HF_OFFLINE).
-    #
-    # This is the MPS answer to what bitsandbytes does on CUDA. A bf16 Klein is
-    # ~17 GB transformer + ~15 GB Qwen3-8B encoder = ~32 GB, which does not fit
-    # a 32 GB Mac, so the pipeline falls back to CPU offload and pages weights
-    # every step (measured: 375-503 s/image). A GGUF transformer (Q4_K_M ~5.9 GB,
-    # Q2_K ~4.0 GB) brings the total to ~19-21 GB, which fits with the encoder
-    # resident — so offload is disabled entirely and the paging stops.
-    #
-    # Note the encoder stays bf16: the published GGUF repos quantize only the
-    # transformer. Leave empty to use the bf16 path (or the CUDA bnb path above).
-    FLUX_KLEIN_GGUF_TRANSFORMER: str = ""
-
-    # Edge length each reference image is resized to before being fed to Klein
-    # for MULTI-reference scenes (the floor used at the 3-reference tier; 1–2
-    # references render larger — see generate_scene_image). Attention cost grows
-    # ~quadratically with this. 640 favors character coherence over speed: a
-    # crowded scene renders more slowly (driver paging on a 10 GB card) but each
-    # face/outfit survives far better than at 512. Lower this to 512 if renders
-    # are too slow or you hit out-of-memory; raise it on cards with more VRAM.
-    FLUX_KLEIN_REFERENCE_SIZE: int = 640
-    # Maximum reference portraits fed into a single scene render. Klein scales ALL
-    # references down together to fit VRAM, so fewer, higher-priority references =
-    # higher resolution each = sharper characters. References are chosen best-first
-    # (party heroes, then NPCs, then objects), so objects and bit-part extras are
-    # dropped past this cap rather than dragging every character down to a thumbnail.
+    # Maximum reference portraits fed into a single scene render. More references
+    # cost time and memory; they are chosen best-first (party heroes, then NPCs,
+    # then objects), and a character past the cap is drawn from its description.
     IMAGE_MAX_SCENE_REFERENCES: int = 3
 
-    # MPS has no flash-attention kernel, so the full attention matrix is
-    # materialized in one allocation. With a multi-character party, 1024px
-    # references OOM a 32 GB Mac (a single ~30 GB MTLBuffer); 512px fits with
-    # headroom. This smaller size is used automatically when running on MPS.
-    FLUX_KLEIN_MPS_REFERENCE_SIZE: int = 512
-
-    # Output resolution for Klein renders, as (width, height). Must stay
-    # divisible by 16 (VAE downsamples 8x, then the transformer patchifies 2x).
-    #
-    # Cost scales with the token count (w/16 * h/16), and the MPS attention
-    # allocation grows ~quadratically on top of that, so trimming the canvas is
-    # the cheapest lever available on a Mac. It does NOT reduce the weight
-    # paging that dominates a 32 GB machine (the 9B transformer and Qwen3-8B
-    # encoder are resident regardless), so expect a partial speedup, not a fix.
-    FLUX_KLEIN_SCENE_WIDTH: int = 1024
-    FLUX_KLEIN_SCENE_HEIGHT: int = 768
-    FLUX_KLEIN_PORTRAIT_WIDTH: int = 768
-    FLUX_KLEIN_PORTRAIT_HEIGHT: int = 1024
-    # Smaller canvas used automatically on MPS, same idea as the reference-size
-    # override above. 768x576 / 576x768 keeps the 4:3 framing at ~56% of the
-    # tokens. Raise these toward the CUDA values if renders look too soft.
-    FLUX_KLEIN_MPS_SCENE_WIDTH: int = 768
-    FLUX_KLEIN_MPS_SCENE_HEIGHT: int = 576
-    FLUX_KLEIN_MPS_PORTRAIT_WIDTH: int = 576
-    FLUX_KLEIN_MPS_PORTRAIT_HEIGHT: int = 768
+    # Output resolution as (width, height); must stay divisible by 16. The shot
+    # boxes in core/shots.py are laid out for the 4:3 scene.
+    IMAGE_SCENE_WIDTH: int = 1024
+    IMAGE_SCENE_HEIGHT: int = 768
+    IMAGE_PORTRAIT_WIDTH: int = 768
+    IMAGE_PORTRAIT_HEIGHT: int = 1024
 
     # ── Local image server (image_server.py) ──────────────────────────────────
-    # The server loads the local backend (flux3-klein or flux-klein) once, keeps it warm,
+    # The server loads the local backend (flux3-klein) once, keeps it warm,
     # and serves generation over HTTP. Run it with:
     #     uv run adventures-image-server
     # The server reads IMAGE_PROVIDER to decide which local backend to host, so set

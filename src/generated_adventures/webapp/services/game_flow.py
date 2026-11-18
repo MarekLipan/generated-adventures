@@ -112,7 +112,7 @@ def _used_names() -> list[str]:
     names: set[str] = set()
     try:
         for tpl in persistence.load_all_scenario_templates():
-            names.update(getattr(tpl, "character_names", []) or [])
+            names.update(tpl.character_names)
     except Exception:  # noqa: BLE001 - name de-dup is best-effort, never fatal
         pass
     try:

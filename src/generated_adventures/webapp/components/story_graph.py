@@ -341,7 +341,6 @@ def _render_empty_state() -> None:
     with ui.column().classes("gap-2 p-4"):
         ui.label("This game has no story graph yet.").classes("text-lg")
         ui.label(
-            "Games get one once scenarios are generated as graphs "
-            "(milestone 4 in docs/knowledge-graph.md)."
+            "The scenario's graph is copied in when the opening scene is generated."
         ).classes("fantasy-text-muted")
         ui.link("Open the sample adventure's graph", "/debug/graph", new_tab=True)

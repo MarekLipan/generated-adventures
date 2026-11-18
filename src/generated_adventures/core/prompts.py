@@ -441,8 +441,7 @@ IMAGE / SHOT DIRECTION (frame each scene like a book illustration):
   vary the shot from scene to scene.
 - image_subjects: ONLY the figures/objects actually in that shot's frame, in the shot's order. For
   each, give the EXACT name (from assets_present or the party roster) and a short `action` phrase
-  for what THAT subject is doing/holding in the image, with their expression. Give a `box` only
-  for the "custom" shot: [top, left, bottom, right] on a 0-1000 grid, (0, 0) at the top-left.
+  for what THAT subject is doing/holding in the image, with their expression.
   * Each subject's `action` must match what scene_text says THEY are doing — never give one
     character's action to another.
   * Leave out anyone not in this particular image — only these subjects are drawn and referenced.
@@ -604,7 +603,7 @@ Return your response in this JSON structure (ALL FIELDS REQUIRED):
     }
   ],
   "shot": "one of the shot types listed above",
-  "image_subjects": [{"name": "Exact name of a figure/object in THIS image's frame", "action": "what THIS subject is doing/holding in the image, and their expression"}] (in the shot's order; subset of assets_present/party; [] for an environment-only establishing shot; add "box": [top, left, bottom, right] only for the "custom" shot),
+  "image_subjects": [{"name": "Exact name of a figure/object in THIS image's frame", "action": "what THIS subject is doing/holding in the image, and their expression"}] (in the shot's order; subset of assets_present/party; [] for an environment-only establishing shot),
   "narration_segments": [
     {
       "speaker": "Narrator" | "Exact Character/NPC Name",

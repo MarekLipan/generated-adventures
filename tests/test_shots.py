@@ -21,9 +21,6 @@ def test_every_shot_name_has_a_shot():
 @pytest.mark.parametrize("count", [0, 1, 2, 3, 5])
 def test_every_layout_stays_on_the_grid(name, count):
     placed = shots.layout(name, count)
-    if name == "custom":
-        assert placed is None
-        return
     assert placed is not None and len(placed) == count
     for (top, left, bottom, right), _note in placed:
         assert 0 <= top < bottom <= 1000 and 0 <= left < right <= 1000
@@ -37,11 +34,10 @@ def test_a_looming_threat_is_big_in_front_and_its_target_small_behind():
     assert "seen from below" in threat_note
 
 
-def test_custom_and_unknown_shots_leave_the_boxes_to_the_writer():
-    assert shots.layout("custom", 2) is None
+def test_an_unknown_or_missing_shot_places_nobody():
     assert shots.layout("dutch_angle", 2) is None
     assert shots.layout(None, 2) is None
-    assert shots.camera("custom") == shots.camera(None) == ""
+    assert shots.camera("dutch_angle") == shots.camera(None) == ""
 
 
 def test_an_unknown_shot_from_the_writer_is_dropped():
@@ -101,7 +97,7 @@ def test_the_shot_places_the_subjects_and_sets_the_camera(tmp_path, monkeypatch)
         "The Beacon",
         assets=assets,
         framed=[
-            media.FramedSubject("Kaelo", "sneering", [0, 0, 10, 10], "kaelo"),
+            media.FramedSubject("Kaelo", "sneering", "kaelo"),
             media.FramedSubject("Marek", "staring up"),
         ],
         shot="looming_threat",
@@ -109,7 +105,7 @@ def test_the_shot_places_the_subjects_and_sets_the_camera(tmp_path, monkeypatch)
 
     assert seen["prompt"].startswith("Low-angle shot from near the ground")
     kaelo, marek = seen["subjects"]
-    assert kaelo.box == [0, 470, 1000, 1000]  # the shot's box, not the writer's
+    assert kaelo.box == [0, 470, 1000, 1000]
     assert kaelo.action.startswith("sneering, towering in the near foreground")
     assert marek.box == [380, 60, 900, 320]
 

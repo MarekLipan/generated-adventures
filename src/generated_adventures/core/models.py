@@ -44,28 +44,12 @@ def _coerce_inventory_item(v):
 InvItem = Annotated[InventoryItem, BeforeValidator(_coerce_inventory_item)]
 
 
-def _coerce_box(v):
-    """A usable [top, left, bottom, right] box on the 0-1000 grid, or None.
-
-    A malformed box from the model is dropped rather than failing the whole scene;
-    the renderer then picks a default place for that subject.
-    """
-    if v is None:
-        return None
-    try:
-        top, left, bottom, right = (round(float(x)) for x in v)
-    except (TypeError, ValueError):
-        return None
-    if 0 <= top < bottom <= 1000 and 0 <= left < right <= 1000:
-        return [top, left, bottom, right]
-    return None
-
-
 class ImageSubject(BaseModel):
-    """One figure/object in a scene illustration: what it does and where it is.
+    """One figure/object in a scene illustration and what it is doing.
 
-    The renderer binds each subject's reference portrait to its own box and action,
-    so characters can't end up swapped (the clerk holds the papers, not the hero).
+    The scene's shot (core/shots.py) gives each subject, in list order, its place
+    in the frame; the renderer binds the subject's reference portrait to that place
+    and this action, so characters can't end up swapped.
     """
 
     name: str = Field(
@@ -77,12 +61,6 @@ class ImageSubject(BaseModel):
         description="Short phrase for what THIS subject is doing/holding in the illustration, "
         "with their expression (e.g. 'leaning against a stack of crates, smirking', "
         "'holding out a sheet of papers, anxious').",
-    )
-    box: Annotated[list[int] | None, BeforeValidator(_coerce_box)] = Field(
-        None,
-        description="Where this subject is in the frame and how big: [top, left, bottom, "
-        "right] on a 0-1000 grid, (0, 0) top-left. A figure close to the camera is big "
-        "and may run off the frame edge; a distant one is small.",
     )
 
 
@@ -221,7 +199,7 @@ class ScenarioTemplate(BaseModel):
     )
     dm_notes: str = Field(
         ...,
-        description="Markdown DM notes: setting and main quest, then the plot rendered from plot_graph (older scenarios: prose plot and NPCs)",
+        description="Markdown DM notes: setting and main quest, then the plot rendered from plot_graph",
     )
     times_played: int = Field(
         default=0, description="Number of times this scenario has been played", ge=0
@@ -234,9 +212,9 @@ class ScenarioTemplate(BaseModel):
         None, description="Timestamp when the scenario was last played"
     )
     plot_graph: WorldGraph = Field(
-        default_factory=WorldGraph,
+        ...,
         description="The plot as generated, with nothing discovered. Each game starts "
-        "from a copy. Empty for scenarios from before the graph existed.",
+        "from a copy.",
     )
 
 
@@ -434,7 +412,7 @@ class Game(BaseModel):
     world_graph: WorldGraph = Field(
         default_factory=WorldGraph,
         description="The story knowledge graph: hidden plot, world and timed facts. "
-        "Empty for saves from before the graph existed.",
+        "Copied from the scenario when the opening scene is generated.",
     )
 
 

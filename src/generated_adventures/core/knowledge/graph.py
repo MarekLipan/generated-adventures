@@ -85,7 +85,7 @@ class Fact(BaseModel):
 
 
 class WorldGraph(BaseModel):
-    """One adventure's graph. Empty for saves from before the graph existed."""
+    """One adventure's graph: the plot, the world, and what happened to them."""
 
     nodes: dict[str, Node] = Field(default_factory=dict)
     facts: list[Fact] = Field(default_factory=list)

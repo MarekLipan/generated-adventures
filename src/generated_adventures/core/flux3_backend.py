@@ -17,20 +17,21 @@ import json
 import logging
 import pathlib
 import re
+import threading
 from typing import Any
 
 from PIL import Image
 
+from . import game_log
 from .config import settings
-from .image_backends import (
-    _GPU_LOCK,
-    PAINTERLY_HERO_STYLE,
-    LocalFluxBackend,
-    SceneSubject,
-    _log_render,
-)
+from .image_backends import PAINTERLY_HERO_STYLE, ImageGenerator, SceneSubject
 
 logger = logging.getLogger(__name__)
+
+# The GPU does one image at a time: the pipeline's CPU-offload hooks are not safe
+# to run concurrently (several portraits at once corrupt CUDA state), so callers
+# queue on this lock.
+_GPU_LOCK = threading.Lock()
 
 CANVAS = 1000
 # Where the figure sits inside a reference image: portraits are full-body figures
@@ -183,10 +184,25 @@ def _row_description(subject: SceneSubject) -> str:
     return desc + "."
 
 
+def _log_render(stage: str, prompt: str, references: int, **extra: object) -> None:
+    """Record the exact prompt the pipeline is about to run.
+
+    Inside a game it goes to the game's log; on the standalone image server, which
+    has no game, it goes to the app log.
+    """
+    if game_log.current_game():
+        game_log.record(
+            f"Image render: {stage}",
+            {"prompt": prompt, "settings": {"references": references, **extra}},
+        )
+    else:
+        logger.info(f"Image render: {stage} ({references} refs): {prompt}")
+
+
 # --- The backend ----------------------------------------------------------------
 
 
-class Flux3KleinImageGenerator(LocalFluxBackend):
+class Flux3KleinImageGenerator(ImageGenerator):
     """FLUX 3 Image Klein, step-distilled (16 steps), running on this machine.
 
     On CUDA the transformer and the Qwen3-VL text encoder are loaded in 4 bits
@@ -194,6 +210,7 @@ class Flux3KleinImageGenerator(LocalFluxBackend):
     """
 
     GAME_ART_STYLE = PAINTERLY_HERO_STYLE
+    cpu_offload_enabled = False
 
     def __init__(self):
         try:
@@ -255,7 +272,10 @@ class Flux3KleinImageGenerator(LocalFluxBackend):
             caption = portrait_caption(
                 prompt, self._style_suffix(art_style), bool(refs)
             )
-            width, height = self._portrait_size()
+            width, height = (
+                settings.IMAGE_PORTRAIT_WIDTH,
+                settings.IMAGE_PORTRAIT_HEIGHT,
+            )
             _log_render("portrait", caption, len(refs), output=output_path)
             return self._render(caption, refs, width, height, output_path)
         except Exception as e:  # noqa: BLE001 - a failed portrait must not end the game
@@ -273,12 +293,32 @@ class Flux3KleinImageGenerator(LocalFluxBackend):
         try:
             refs, subjects = _load_references(reference_images or [], subjects or [])
             caption = scene_caption(prompt, subjects, self._style_suffix(art_style))
-            width, height = self._scene_size()
+            width, height = settings.IMAGE_SCENE_WIDTH, settings.IMAGE_SCENE_HEIGHT
             _log_render("scene", caption, len(refs))
             return self._render(caption, refs, width, height, output_path)
         except Exception as e:  # noqa: BLE001 - a failed scene image must not end the game
             logger.exception(f"FLUX 3 scene generation failed: {e}")
             return None
+
+    def _get_device(self) -> str:
+        import torch
+
+        if settings.IMAGE_DEVICE != "auto":
+            return settings.IMAGE_DEVICE
+        if torch.cuda.is_available():
+            return "cuda"
+        if torch.backends.mps.is_available():
+            return "mps"
+        logger.warning("No GPU detected, using CPU (will be very slow)")
+        return "cpu"
+
+    def _make_generator(self):
+        import torch
+
+        # With CPU offload the pipeline starts on the CPU, so its noise does too.
+        return torch.Generator(
+            device="cpu" if self.cpu_offload_enabled else self.device
+        )
 
     def _render(self, caption, refs, width, height, output_path) -> pathlib.Path:
         kwargs = {

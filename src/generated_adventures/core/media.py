@@ -166,7 +166,6 @@ class FramedSubject:
 
     name: str
     action: str = ""
-    box: list[int] | None = None
     asset_id: str | None = None  # None: not a known asset, drawn from text alone
 
 
@@ -194,7 +193,6 @@ def frame_subjects(
     for subject in image_subjects:
         name = (getattr(subject, "name", None) or str(subject)).strip()
         action = (getattr(subject, "action", "") or "").strip()
-        box = getattr(subject, "box", None)
         if not name:
             continue
         taken = {f.asset_id for f in framed}
@@ -216,9 +214,9 @@ def frame_subjects(
         )
         if match:
             aid, asset = match
-            framed.append(FramedSubject(asset.name, action, box, aid))
+            framed.append(FramedSubject(asset.name, action, aid))
         else:
-            framed.append(FramedSubject(name, action, box))
+            framed.append(FramedSubject(name, action))
     return framed
 
 
@@ -250,7 +248,7 @@ def generate_scene_image_sync(
         assets: Dictionary of all assets (NPCs and objects)
         framed: Who and what is in frame (see frame_subjects)
         shot: The shot type the writer chose (see core/shots.py); it places the
-            framed subjects in order. None or "custom" keeps the writer's boxes.
+            framed subjects in order. Without one they stand side by side.
 
     Returns:
         Path to saved scene image or None if generation failed
@@ -288,7 +286,7 @@ def generate_scene_image_sync(
     subjects = []
     for i, f in enumerate(framed):
         asset = assets.get(f.asset_id) if f.asset_id else None
-        box, staging = placed[i] if placed else (f.box, "")
+        box, staging = placed[i] if placed else (None, "")
         subjects.append(
             SceneSubject(
                 name=f.name,
