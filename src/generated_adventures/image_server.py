@@ -29,12 +29,21 @@ from pathlib import Path
 
 from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.responses import Response
+from pydantic import TypeAdapter
 
+from generated_adventures.core import game_log
 from generated_adventures.core.config import settings
-from generated_adventures.core.image_backends import _local_backend_for_server
+from generated_adventures.core.image_backends import (
+    SceneSubject,
+    _local_backend_for_server,
+)
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s:%(name)s:%(message)s")
+game_log.setup_app_log()
 logger = logging.getLogger("image_server")
+
+# The scene endpoint's `subjects` form field: a JSON list of SceneSubject.
+SUBJECT_LIST = TypeAdapter(list[SceneSubject])
 
 # Holds the warm model and the lock that serializes GPU access.
 STATE: dict = {"generator": None, "lock": None}
@@ -138,31 +147,35 @@ async def generate_scene(
     prompt: str = Form(...),
     art_style: str | None = Form(default=None),
     references: list[UploadFile] = File(default=[]),
-    subject_directions: list[str] = Form(default=[]),
+    subjects: str = Form(default=""),
     x_api_key: str | None = Header(default=None),
 ):
     _check_api_key(x_api_key)
     gen = STATE["generator"]
-
-    # One direction per reference, in the same order ("" when a subject has
-    # none). Anything else can't be matched up, so it is ignored.
-    references = references or []
-    if len(subject_directions) != len(references):
-        subject_directions = []
+    try:
+        framed = SUBJECT_LIST.validate_json(subjects) if subjects else []
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=f"Bad subjects: {e}") from e
 
     # Persist uploaded reference images to a temp dir; the backend takes file paths.
+    # An empty upload is skipped, so subjects' reference indexes are renumbered.
     with tempfile.TemporaryDirectory() as td:
         ref_paths: list[Path] = []
-        directions: list[str] = []
-        for i, uf in enumerate(references):
+        kept_index: dict[int, int] = {}
+        for i, uf in enumerate(references or []):
             data = await uf.read()
             if not data:
                 continue
             p = Path(td) / f"ref_{i}_{Path(uf.filename or 'ref').name}"
             p.write_bytes(data)
+            kept_index[i] = len(ref_paths)
             ref_paths.append(p)
-            if subject_directions:
-                directions.append(subject_directions[i])
+        framed = [
+            s.model_copy(update={"reference": kept_index.get(s.reference)})
+            if s.reference is not None
+            else s
+            for s in framed
+        ]
 
         png = await _run_generation(
             lambda out: gen.generate_scene_image(
@@ -170,7 +183,7 @@ async def generate_scene(
                 out,
                 reference_images=ref_paths or None,
                 art_style=art_style,
-                subject_directions=directions or None,
+                subjects=framed or None,
             )
         )
     return Response(content=png, media_type="image/png")

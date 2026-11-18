@@ -64,8 +64,10 @@ of 36.3 GiB), so building the repaint pipeline ran out of memory on every scene.
 MPS now keeps the base render, whose prompt still places each character in its
 own spot in the frame. A two-character scene went from 320 s to 227 s with an
 identical image (about 53 s of that was the failed attempt; the rest was
-run-to-run variation). NVIDIA GPUs keep the repaint passes
-(`IMAGE_COMPOSITE_INPAINT_ON_MPS` turns them on for MPS too).
+run-to-run variation). The repaint passes have since been removed on every
+device: on NVIDIA they failed on every scene with a dtype error, so games only
+ever got the base render. FLUX 3 Image Klein (`IMAGE_PROVIDER=flux3-klein`) now
+places each character in its own box in a single pass instead.
 
 ## Current numbers
 

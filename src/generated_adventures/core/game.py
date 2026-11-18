@@ -8,12 +8,16 @@ scene-based story by calling the generation steps.
 
 from datetime import datetime
 
-from . import persistence
+from . import game_log, persistence
 from .generation import scenarios, scenes
+from .knowledge.plot import start_game_graph
 from .models import Asset, Character, Game, ScenarioTemplate, Scene
 
 # In-memory storage for active games, mapping game_id to a Game object.
 games: dict[str, Game] = {}
+
+# Scene ids count from 1; scene 0 in the story graph means "from the scenario".
+OPENING_SCENE_ID = 1
 
 
 def create_new_game(players: int) -> str:
@@ -113,11 +117,21 @@ async def generate_opening_scene(game_id: str):
     # Convert party characters to assets for visual consistency
     convert_party_characters_to_assets(game_id)
 
+    # This game's story graph: a fresh copy of the scenario's plot with the real
+    # heroes. Scenarios from before the graph existed have none, and play as before.
+    if game.world_graph.is_empty() and not scenario.plot_graph.is_empty():
+        game.world_graph = start_game_graph(
+            scenario.plot_graph,
+            [c.name for c in game.characters],
+            opening_scene=OPENING_SCENE_ID,
+        )
+
     # Generate initial locations for the adventure if not already done
     if not game.locations:
         game.locations = await scenarios.generate_initial_locations(
             scenario.name,
             scenario.dm_notes,
+            graph=game.world_graph,
         )
 
     # Generate the very first scene for the players (and get updated character states, assets, and locations)
@@ -133,6 +147,7 @@ async def generate_opening_scene(game_id: str):
         game.characters,
         game.assets,
         game.locations,
+        scene_id=OPENING_SCENE_ID,
         art_style=game.art_style,
         scale=getattr(scenario, "scale", "") or "any",
     )
@@ -180,6 +195,9 @@ async def advance_scene(game_id: str, player_action: str | None) -> Scene | None
     # Record action for history
     if player_action is not None:
         game_state.player_actions.append(player_action)
+        game_log.record(
+            f"Player action after scene {last_id}", {"action": player_action}, game_id
+        )
 
     # Build complete conversation history with scenes, prompts, and player actions
     # This gives the AI full context of the entire exchange
@@ -190,6 +208,7 @@ async def advance_scene(game_id: str, player_action: str | None) -> Scene | None
                 "scene_id": scene.id,
                 "scene_text": scene.text,
                 "prompt": scene.prompt,
+                "shot": scene.shot,
                 "player_action": game_state.player_actions[i]
                 if i < len(game_state.player_actions)
                 else None,

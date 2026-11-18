@@ -7,6 +7,7 @@ from .models import (
     GeneratedArchetype,
     Location,
 )
+from .shots import shot_menu
 
 
 def setting_only(dm_notes: str | None) -> str:
@@ -33,7 +34,9 @@ def setting_only(dm_notes: str | None) -> str:
 _PORTRAIT_HEAD_RULE = (
     "Head UNCOVERED with the face fully visible: no hood, cowl, helmet, mask, veil "
     "or wide-brimmed hat over the head or shading the face. Hair clearly visible. "
-    "Face evenly lit and turned toward the viewer."
+    "Face evenly lit and turned toward the viewer. A calm, neutral expression"
+    " with the mouth closed: no smile, frown or grimace, since scenes reuse this portrait"
+    " and set the character's expression themselves."
 )
 
 
@@ -431,20 +434,22 @@ IMAGE / SHOT DIRECTION (frame each scene like a book illustration):
   shot for THIS beat — vary it across scenes: an establishing view of a new location, a lone key
   NPC or the threat, a significant object/discovery, or a tight action moment. Do NOT cram the whole
   cast into every image; most beats are stronger with one clear focus.
-- visual_description must describe THAT one shot (its focus, composition, lighting, mood).
-- image_subjects: ONLY the figures/objects actually in that shot's frame. For each, give the EXACT
-  name (from assets_present or the party roster) AND a short `action` phrase for what THAT subject is
-  doing/holding in the image. Use an EMPTY list for a pure environment shot.
-  * List them in LEFT-TO-RIGHT order as they appear in the composition. The illustrator places and
-    repaints them in exactly this order, so the order + per-subject actions are what keep characters
-    from being SWAPPED (e.g. the clerk must be the one holding the papers, not the hero).
+- shot: pick the framing for THIS illustration from these shot types:
+<<SHOT MENU>>
+  Each type places the figures for you, in the order you list them in image_subjects. Prefer a
+  shot with depth and drama (looming_threat, over_the_shoulder, clash) over a flat line-up, and
+  vary the shot from scene to scene.
+- image_subjects: ONLY the figures/objects actually in that shot's frame, in the shot's order. For
+  each, give the EXACT name (from assets_present or the party roster) and a short `action` phrase
+  for what THAT subject is doing/holding in the image, with their expression. Give a `box` only
+  for the "custom" shot: [top, left, bottom, right] on a 0-1000 grid, (0, 0) at the top-left.
   * Each subject's `action` must match what scene_text says THEY are doing — never give one
     character's action to another.
   * Leave out anyone not in this particular image — only these subjects are drawn and referenced.
     This keeps images fitting and fresh AND stops figures copying each other's clothing/look. If the
     hero is not the focus of this shot, do not put them in frame.
-  * When two characters MUST share the frame, describe each one's DISTINCT clothing and silhouette so
-    they don't blend together.
+- visual_description must describe the same shot: the camera angle and who is near or far as the
+  shot type places them, using each subject's exact name.
 
 CRITICAL RULES FOR VISUAL ASSETS (NPCs AND OBJECTS):
 - Include assets_present array listing ALL important NPCs and objects in the scene
@@ -598,7 +603,8 @@ Return your response in this JSON structure (ALL FIELDS REQUIRED):
       "is_visible": true | false
     }
   ],
-  "image_subjects": [{"name": "Exact name of a figure/object in THIS image's frame", "action": "what THIS subject is doing/holding in the image"}] (left-to-right order; subset of assets_present/party; [] for an environment-only establishing shot),
+  "shot": "one of the shot types listed above",
+  "image_subjects": [{"name": "Exact name of a figure/object in THIS image's frame", "action": "what THIS subject is doing/holding in the image, and their expression"}] (in the shot's order; subset of assets_present/party; [] for an environment-only establishing shot; add "box": [top, left, bottom, right] only for the "custom" shot),
   "narration_segments": [
     {
       "speaker": "Narrator" | "Exact Character/NPC Name",
@@ -696,7 +702,7 @@ IMPORTANT - RELATIONSHIP BETWEEN location_reference AND visual_description:
 - For NEW locations not in the list, choose the CLOSEST match from available locations
   * If moving to new area, pick the most appropriate existing location type
   * Don't request new locations - work with what's available
-"""
+""".replace("<<SHOT MENU>>", shot_menu())
 
 
 def build_impossible_action_rules() -> str:

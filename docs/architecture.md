@@ -23,7 +23,7 @@ flowchart TD
         LLM["llm<br/>pydantic-ai agents, retries"]
         Media["media<br/>images and narration"]
         Store["persistence<br/>saves as JSON"]
-        Img["image_backends<br/>FLUX.2 Klein, Gemini, HTTP"]
+        Img["image_backends, flux3_backend<br/>FLUX 3 Klein, FLUX.2 Klein, Gemini, HTTP"]
         TTS["tts_backends<br/>Kokoro, Gemini"]
         Game --> Gen
         Game --> Store
@@ -176,12 +176,20 @@ classDiagram
     class ImageGenerator {
         <<abstract>>
         generate_character_image(prompt, output_path, reference_images)
-        generate_scene_image(prompt, output_path, reference_images, subject_directions)
+        generate_scene_image(prompt, output_path, reference_images, subjects)
+    }
+    class LocalFluxBackend {
+        <<abstract>>
+        device, seeds, image sizes
+    }
+    class Flux3KleinImageGenerator {
+        FLUX 3 Image Klein on this machine (default)
+        places each subject in its own box
+        NF4 with CPU offload on NVIDIA
     }
     class FluxKleinImageGenerator {
         FLUX.2 Klein on this machine
         bitsandbytes on NVIDIA, GGUF on Apple Silicon
-        per-character compositing for group scenes
     }
     class GeminiImageGenerator {
         Gemini API
@@ -205,11 +213,13 @@ classDiagram
         Gemini API
     }
 
-    ImageGenerator <|-- FluxKleinImageGenerator
+    ImageGenerator <|-- LocalFluxBackend
+    LocalFluxBackend <|-- Flux3KleinImageGenerator
+    LocalFluxBackend <|-- FluxKleinImageGenerator
     ImageGenerator <|-- GeminiImageGenerator
     ImageGenerator <|-- HttpImageGenerator
     HttpImageGenerator ..> ImageServer : HTTP
-    ImageServer --> FluxKleinImageGenerator : hosts
+    ImageServer --> LocalFluxBackend : hosts one
     TTSGenerator <|-- KokoroTTSGenerator
     TTSGenerator <|-- GeminiTTSGenerator
 ```
@@ -226,11 +236,15 @@ All code lives in `src/generated_adventures/`.
 | `core/game.py` | Game state in memory: turns, the party, saving after each change. |
 | `core/generation/` | The LLM-driven steps: `scenarios`, `characters`, `scenes`, `recap`. |
 | `core/prompts.py` | Prompt text: genre and stakes steering, scene rules, portrait cues. |
+| `core/shots.py` | Shot types for scene illustrations (looming threat, over the shoulder, clash, ...). The scene writer picks one per scene; its slots give each figure a box and a staging note. |
 | `core/character_updates.py` | Applies a scene's health, stat, skill and inventory changes to the party. |
+| `core/knowledge/` | The story knowledge graph: ontology, timed facts, plot rules and checks, graph-first scenario plots, and what the debug graph viewer draws. See [knowledge-graph.md](knowledge-graph.md). |
 | `core/names.py` | Tolerant name matching, since LLMs don't always spell names the same way. |
-| `core/llm.py` | The text model (Gemini or an OpenAI-compatible server) and the retry policy. |
+| `core/llm.py` | The text model (Gemini or an OpenAI-compatible server) and the retry policy. Every call goes through `LoggedModel`. |
+| `core/game_log.py` | The game log: every text-model prompt and reply, image request and final image prompt, and player action, per game in `data/logs/games/<game_id>.log`. The process log goes to `data/logs/app.log`. |
 | `core/media.py` | Shared image and voice model instances, media folders, scene and portrait rendering. |
-| `core/image_backends.py` | FLUX.2 Klein (CUDA and Apple Silicon paths), Gemini, and the HTTP client for `image_server`. |
+| `core/image_backends.py` | The image backend interface and `SceneSubject` (who is in frame, doing what, where, with which reference), FLUX.2 Klein (CUDA and Apple Silicon paths), Gemini, and the HTTP client for `image_server`. |
+| `core/flux3_backend.py` | FLUX 3 Image Klein, the default local backend. Writes the structured caption the model was trained on: each subject cited by id with its own box and reference image. |
 | `core/tts_backends.py`, `core/voice_casting.py` | Kokoro and Gemini narration; a consistent voice per character. |
 | `core/persistence.py`, `core/models.py`, `core/config.py` | JSON saves, the pydantic data models, and settings from `.env`. |
 | `image_server.py` | Optional local image server that keeps the image model loaded, on this machine or another one on your network. |
@@ -246,6 +260,8 @@ diagram above can't silently drift from the code:
    models and config directly is allowed.
 3. Generation steps do not import game state or persistence. `game` calls them, so
    the reverse would be a cycle.
+4. The story knowledge graph (`core/knowledge`) imports no other game module.
+   `models.py` stores its types in the save, so the reverse would be a cycle.
 
 ## Where data lives
 

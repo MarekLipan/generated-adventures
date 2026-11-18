@@ -4,12 +4,14 @@ from dataclasses import dataclass
 
 from nicegui import ui
 
+from generated_adventures.core.config import settings
 from generated_adventures.webapp.services import game_flow
 from generated_adventures.webapp.utils import show_api_error, show_loading
 
 from .character_changes import render_character_changes
 from .character_display import render_character_cards
 from .recap import show_recap_dialog
+from .story_graph import open_story_graph_panel
 
 logger = logging.getLogger(__name__)
 
@@ -210,6 +212,12 @@ async def start_adventure(main_container, game_id: str):
 
         # Continue with normal scene rendering for ongoing games
         with main_container:
+            if settings.STORY_GRAPH_DEBUG:
+                ui.button(
+                    "🕸️ Story graph",
+                    on_click=lambda: open_story_graph_panel(game_id),
+                ).props("flat dense").classes("self-end mb-2")
+
             # Cinematic establishing shot above the narrative
             if scene.image_path:
                 with ui.element("div").classes("scene-banner w-full max-w-4xl mb-4"):

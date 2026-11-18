@@ -4,8 +4,17 @@ import pytest
 from pydantic_ai.models.function import FunctionModel
 from pydantic_ai.profiles import ModelProfile
 
-from generated_adventures.core import llm
+from generated_adventures.core import game_log, llm
 from generated_adventures.core.models import Character
+
+
+@pytest.fixture(autouse=True)
+def isolated_logs(tmp_path, monkeypatch):
+    """Keep test runs out of the real data/logs; returns the temporary log folder."""
+    log_dir = tmp_path / "logs"
+    monkeypatch.setattr(game_log, "GAME_LOG_DIR", log_dir / "games")
+    monkeypatch.setattr(game_log, "NO_GAME_LOG", log_dir / "no-game.log")
+    return log_dir
 
 
 @pytest.fixture

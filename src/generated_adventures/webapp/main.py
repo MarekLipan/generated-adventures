@@ -9,16 +9,19 @@ from fastapi.staticfiles import StaticFiles
 from nicegui import app as nicegui_app
 from nicegui import ui
 
-from generated_adventures.core import media
+from generated_adventures.core import game_log, media
+from generated_adventures.core.config import settings
 from generated_adventures.webapp.services import game_flow
 
 from .components.resume import resume_game
 
 # Component imports (UI flow steps)
 from .components.scenarios import show_scenarios
+from .components.story_graph import render_story_graph_page
 
 # Show INFO logs from the game modules alongside Uvicorn's own output.
 logging.basicConfig(level=logging.INFO, format="%(levelname)s:%(name)s:%(message)s")
+game_log.setup_app_log()
 logger = logging.getLogger(__name__)
 
 app = FastAPI()
@@ -157,6 +160,21 @@ def main_page():
             ui.button("📜 Load Game", on_click=load_game_dialog).classes(
                 "text-lg mt-4 w-64"
             )
+
+
+if settings.STORY_GRAPH_DEBUG:
+
+    @ui.page("/debug/graph")
+    def sample_story_graph_page():
+        """The story graph viewer on the hand-written sample adventure."""
+        render_story_graph_page(game_flow.get_sample_story_graph, "Sample adventure")
+
+    @ui.page("/debug/graph/{game_id}")
+    def story_graph_page(game_id: str):
+        """The story graph viewer for one game, following it as it's played."""
+        render_story_graph_page(
+            lambda: game_flow.get_story_graph(game_id), f"Game {game_id[:8]}"
+        )
 
 
 ui.run_with(app)

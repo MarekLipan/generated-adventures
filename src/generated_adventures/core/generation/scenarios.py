@@ -2,8 +2,17 @@
 
 import logging
 
+from ..knowledge.graph import WorldGraph
+from ..knowledge.plot import (
+    build_plot_graph,
+    character_names,
+    normalize_name,
+    plot_size,
+    render_dm_notes,
+)
 from ..llm import retry_on_overload, text_agent
 from ..models import (
+    GeneratedLocation,
     GeneratedLocationList,
     GeneratedScenarioTemplate,
     Location,
@@ -16,6 +25,40 @@ from ..prompts import (
 )
 
 logger = logging.getLogger(__name__)
+
+# Follow-up requests asking the model to fix a plot that fails the checks.
+MAX_PLOT_FIXES = 2
+
+
+def _plot_instructions(scale: str) -> str:
+    """How to write the plot graph, sized for the scale."""
+    size = plot_size(scale)
+    return f"""   - **locations** ({size.locations}): where scenes happen. Mark exactly ONE as `opening`.
+     Connect them with `connected_to` so the party can travel; not every place needs to be
+     reachable from the start (a clue can point to a hidden place).
+   - **factions** ({size.factions}): groups with a secret goal; `rivals` are factions they oppose.
+   - **npcs** ({size.npcs}): allies, neutrals and antagonists, each at a starting location, with a
+     hidden motive. `knows` lists the secrets they could reveal.
+   - **items** (0-4): objects that matter to the plot, either at a location or held by an NPC.
+   - **secrets** ({size.key_secrets} with `key` true, plus 0-2 optional side secrets): the hidden
+     truths the party uncovers. The key secrets ARE the mystery the main quest turns on. Use
+     `depends_on` when one truth only makes sense after another.
+   - **clues** ({size.clues}): concrete things the party finds. Each `reveals` one secret and is
+     `found_via` one or more locations, NPCs or items; `points_to` says where it leads next.
+   THREE-CLUE RULE: every key secret needs AT LEAST 3 clues, found via at least 2 DIFFERENT places,
+   people or items, so the party can't get stuck on one missed clue.
+   Every key secret must be uncoverable by a party that starts at the opening location and follows
+   connections and clues.
+"""
+
+
+def _fix_prompt(problems: list[str]) -> str:
+    listed = "\n".join(f"- {p}" for p in problems)
+    return f"""The plot you wrote has these problems:
+{listed}
+
+Return the complete scenario again with the problems fixed. Keep everything else the same
+unless a fix needs it. Refer to every location, NPC, item and secret by its exact name."""
 
 
 async def generate_scenario_template(
@@ -137,28 +180,16 @@ Generate a COMPLETE scenario with the following components:
 
 3. **setting**: Detailed description of the world/locale (2-4 rich paragraphs)
    - Geography, climate, culture, history
-   - Key locations and landmarks
    - Visual and atmospheric details
 
-4. **plot**: The narrative arc and story structure (2-4 paragraphs)
-   - Setup, complications, potential paths
-   - Key events and decision points
-   - How the story could unfold
+4. **main_quest**: What the party sets out to do and why it matters (1-2 paragraphs), as the
+   party first hears it. Keep the hidden truths for the plot below.
 
-5. **main_quest**: The primary objective for the party (2-4 paragraphs)
-   - What the party needs to accomplish
-   - Why it matters
-   - Challenges they'll face
-   - Possible approaches and outcomes
-
-6. **important_npcs**: Key non-player characters (2-4 paragraphs)
-   - Describe 3-5 important NPCs with names, roles, motivations
-   - Include allies, neutrals, and antagonists
-   - Make them memorable and useful for roleplay
-
+5. **plot**: The hidden plot and its world, as linked lists. Everything refers to everything else
+   by its exact name.
+{_plot_instructions(scale_key)}
 NAME & PLACE VARIETY (do not reuse names across adventures):
-- Invent FRESH character and place names, and list every named character/place you use in the
-  character_names field so future adventures can avoid repeating them.
+- Invent FRESH character and place names.
 {avoid_section}- Draw on genuinely varied naming traditions and sound-shapes; avoid generic, repetitive fantasy
   names so different adventures don't feel same-y.
 
@@ -168,19 +199,34 @@ Make it playable, fun, and full of opportunities for player choice and creativit
 
     result = await retry_on_overload(agent.run, prompt)
     generated = result.output
+    graph, problems = build_plot_graph(generated.plot)
+    for attempt in range(1, MAX_PLOT_FIXES + 1):
+        if not problems:
+            break
+        logger.warning(
+            f"Scenario plot has {len(problems)} problems, asking for a fix "
+            f"({attempt}/{MAX_PLOT_FIXES}): {problems}"
+        )
+        result = await retry_on_overload(
+            agent.run, _fix_prompt(problems), message_history=result.all_messages()
+        )
+        generated = result.output
+        graph, problems = build_plot_graph(generated.plot)
+    if problems:
+        # Still playable as a story; the checks only matter once the per-turn rules
+        # use the graph. Keep it, and say what's wrong.
+        logger.warning(f"Keeping a scenario plot with problems: {problems}")
 
     # Log generated scenario
     logger.info("=== Scenario Template Generated ===")
     logger.info(f"Name: {generated.name}")
     logger.info(f"One-liner: {generated.one_liner}")
-
-    # Convert to markdown DM notes
-    dm_notes = (
-        f"## The Setting\n\n{generated.setting}\n\n"
-        f"## The Plot\n\n{generated.plot}\n\n"
-        f"## Main Quest\n\n{generated.main_quest}\n\n"
-        f"## Important NPCs\n\n{generated.important_npcs}\n"
+    logger.info(
+        f"Plot graph: {len(graph.nodes)} nodes, {len(graph.facts)} facts, "
+        f"{len(graph.of_type('secret'))} secrets, {len(graph.of_type('clue'))} clues"
     )
+
+    dm_notes = render_dm_notes(generated.setting, generated.main_quest, graph)
 
     # Genre label: when a specific theme was chosen, that IS the genre; otherwise
     # use the tag the model assigned to what it actually produced.
@@ -193,7 +239,8 @@ Make it playable, fun, and full of opportunities for player choice and creativit
         scale=scale_key,
         one_liner=generated.one_liner,
         dm_notes=dm_notes,
-        character_names=list(getattr(generated, "character_names", []) or []),
+        character_names=character_names(graph),
+        plot_graph=graph,
     )
 
     logger.info(
@@ -205,16 +252,23 @@ Make it playable, fun, and full of opportunities for player choice and creativit
 async def generate_initial_locations(
     scenario_name: str,
     scenario_details: str | None = None,
+    graph: WorldGraph | None = None,
 ) -> dict[str, Location]:
     """Generates initial set of locations for the adventure.
 
     Args:
         scenario_name: Name of the scenario
         scenario_details: Optional markdown details about the scenario
+        graph: The game's story graph. When it has locations, those exact places
+            get visual detail and keep their graph ids, instead of new ones being
+            invented.
 
     Returns:
         Dictionary mapping location IDs to Location objects
     """
+    if graph is not None and graph.of_type("location"):
+        return await _detail_graph_locations(scenario_name, scenario_details, graph)
+
     agent = text_agent(GeneratedLocationList)
 
     logger.info(f"Generating initial locations for scenario: {scenario_name}")
@@ -268,3 +322,67 @@ Ensure locations support different story beats: safe havens, dangerous areas, my
         )
 
     return locations_dict
+
+
+async def _detail_graph_locations(
+    scenario_name: str, scenario_details: str | None, graph: WorldGraph
+) -> dict[str, Location]:
+    """Visual detail for the story graph's own locations, keyed by their graph ids.
+
+    Sharing ids means the graph and the image pipeline point at the same place.
+    A location the model skips still gets a plain entry from the graph.
+    """
+    agent = text_agent(GeneratedLocationList)
+    places = graph.of_type("location")
+    logger.info(f"Detailing {len(places)} story graph locations for: {scenario_name}")
+    listed = "\n".join(f"- {p.name}: {p.description}" for p in places)
+    context = f"\nSCENARIO CONTEXT:\n{scenario_details}\n" if scenario_details else ""
+    prompt = f"""
+Add visual detail to the locations of a fantasy adventure named '{scenario_name}'.
+These are the places its scenes happen in.
+{context}
+LOCATIONS (keep every name EXACTLY as written, one entry each, no new places):
+{listed}
+
+For each location, provide:
+- name: the exact name from the list
+- location_type: One of: indoor, outdoor, underground, aerial, aquatic, mystical
+- description: Extensive physical description (3-5 sentences) including architecture/terrain, materials, scale, layout
+- key_features: 3-5 distinctive features that make this location unique and memorable
+- atmosphere: The general mood and feel (1-2 sentences)
+- lighting_default: Default lighting conditions (e.g., "torch-lit", "moonlit", "bright daylight", "bioluminescent glow")
+
+Make each location visually distinct, and true to its description above.
+"""
+    result = await retry_on_overload(agent.run, prompt)
+    detailed: dict[str, GeneratedLocation] = {
+        normalize_name(loc.name): loc for loc in result.output.locations
+    }
+
+    locations: dict[str, Location] = {}
+    for place in places:
+        gen = detailed.get(normalize_name(place.name))
+        if gen is None:
+            logger.warning(
+                f"No visual detail for '{place.name}'; using its plot description"
+            )
+            locations[place.id] = Location(
+                id=place.id,
+                name=place.name,
+                location_type="outdoor",
+                description=place.description,
+                atmosphere="",
+                lighting_default="natural light",
+            )
+            continue
+        locations[place.id] = Location(
+            id=place.id,
+            name=place.name,
+            location_type=gen.location_type,
+            description=gen.description,
+            key_features=gen.key_features,
+            atmosphere=gen.atmosphere,
+            lighting_default=gen.lighting_default,
+        )
+    logger.info(f"Locations: {', '.join(loc.name for loc in locations.values())}")
+    return locations

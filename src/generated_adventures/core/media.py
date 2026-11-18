@@ -4,10 +4,11 @@ import asyncio
 import logging
 import pathlib
 import threading
+from dataclasses import dataclass
 
-from . import voice_casting
+from . import game_log, shots, voice_casting
 from .config import settings
-from .image_backends import ImageGenerator, get_image_generator
+from .image_backends import ImageGenerator, SceneSubject, get_image_generator
 from .models import (
     Asset,
     Character,
@@ -159,46 +160,66 @@ def _prioritize_scene_references(
     )
 
 
-def resolve_image_subject_ids(
+@dataclass
+class FramedSubject:
+    """A figure or object the scene writer put in this scene's illustration."""
+
+    name: str
+    action: str = ""
+    box: list[int] | None = None
+    asset_id: str | None = None  # None: not a known asset, drawn from text alone
+
+
+def frame_subjects(
     image_subjects: list | None,
     assets: dict[str, Asset],
     visible_asset_ids: list[str],
-) -> tuple[list[str], dict[str, str]]:
-    """Resolve art-directed in-frame subjects to (asset ids, {asset_id: direction}).
+) -> list[FramedSubject]:
+    """Match the scene writer's in-frame subjects to assets.
 
-    The direction map lets the renderer bind each reference portrait to what that
-    character is doing in frame (which is what stops two characters being swapped),
-    and survives the later reference-cap/prioritization step by being keyed on id.
-
-    - image_subjects is None (model didn't art-direct): fall back to all visible
-      assets (previous behavior) so we never accidentally drop the hero.
-    - image_subjects is [] (explicit environment/establishing shot): no references.
-    - otherwise: only the named subjects are referenced (reference isolation),
-      matched tolerantly (party subset-match, NPC/object token-equality).
+    - image_subjects is None (the writer didn't direct the shot): every visible
+      asset is in frame, so the hero is never dropped by accident.
+    - image_subjects is [] (an environment or establishing shot): nobody.
+    - otherwise: the named subjects, matched tolerantly (party subset-match,
+      NPC/object token-equality). A name that matches no asset stays in frame as a
+      text-only figure.
     """
     if image_subjects is None:
-        return visible_asset_ids, {}
-    ids: list[str] = []
-    directions: dict[str, str] = {}
+        return [
+            FramedSubject(assets[aid].name, asset_id=aid)
+            for aid in visible_asset_ids
+            if aid in assets
+        ]
+    framed: list[FramedSubject] = []
     for subject in image_subjects:
         name = (getattr(subject, "name", None) or str(subject)).strip()
         action = (getattr(subject, "action", "") or "").strip()
+        box = getattr(subject, "box", None)
         if not name:
             continue
-        for aid, asset in assets.items():
-            if aid in ids:
-                continue
-            is_party = aid.startswith("player_")
-            matched = asset.name.lower() == name.lower() or (
-                names_match(name, asset.name)
-                if is_party
-                else npc_names_match(name, asset.name)
-            )
-            if matched:
-                ids.append(aid)
-                directions[aid] = f"{asset.name}, {action}" if action else asset.name
-                break
-    return ids, directions
+        taken = {f.asset_id for f in framed}
+        match = next(
+            (
+                (aid, asset)
+                for aid, asset in assets.items()
+                if aid not in taken
+                and (
+                    asset.name.lower() == name.lower()
+                    or (
+                        names_match(name, asset.name)
+                        if aid.startswith("player_")
+                        else npc_names_match(name, asset.name)
+                    )
+                )
+            ),
+            None,
+        )
+        if match:
+            aid, asset = match
+            framed.append(FramedSubject(asset.name, action, box, aid))
+        else:
+            framed.append(FramedSubject(name, action, box))
+    return framed
 
 
 def generate_scene_image_sync(
@@ -210,10 +231,10 @@ def generate_scene_image_sync(
     characters: list[Character],
     scenario_name: str,
     game_status: GameStatus = "ongoing",
-    assets: dict[str, Asset] = None,
-    visible_asset_ids: list[str] = None,
+    assets: dict[str, Asset] | None = None,
+    framed: list[FramedSubject] | None = None,
     art_style: str | None = None,
-    subject_directions: dict[str, str] | None = None,
+    shot: str | None = None,
 ) -> pathlib.Path | None:
     """Synchronous helper to generate a scene image.
 
@@ -227,70 +248,86 @@ def generate_scene_image_sync(
         scenario_name: Name of the scenario
         game_status: Status of the game ('ongoing', 'completed', 'failed')
         assets: Dictionary of all assets (NPCs and objects)
-        visible_asset_ids: List of asset IDs that should appear in this scene
+        framed: Who and what is in frame (see frame_subjects)
+        shot: The shot type the writer chose (see core/shots.py); it places the
+            framed subjects in order. None or "custom" keeps the writer's boxes.
 
     Returns:
         Path to saved scene image or None if generation failed
     """
-    # Create scene directory for this game
+    assets = assets or {}
+    framed = framed or []
     scene_dir = SCENE_IMAGE_DIR / game_id
     scene_dir.mkdir(parents=True, exist_ok=True)
 
-    # Build a concise visual prompt from the authoritative visual_description.
-    # The structured Gemini-style headers that were here before were ignored by
-    # FLUX (CLIP truncated them before reaching the actual scene content) and
-    # added no value to Gemini either. Both backends work better with a clean
-    # visual description they can actually encode.
     mood = ""
     if game_status == "completed":
         mood = " Triumphant, uplifting atmosphere."
     elif game_status == "failed":
         mood = " Somber, dramatic defeat atmosphere."
+    camera = shots.camera(shot)
+    prompt_text = (
+        f"{camera} {visual_description} {scenario_name} fantasy setting.{mood}"
+    ).strip()
+    placed = shots.layout(shot, len(framed))
 
-    prompt_text = f"{visual_description} {scenario_name} fantasy setting.{mood}"
-
-    # Collect reference images for character/asset consistency — prioritized and
-    # capped so each surviving reference renders at a higher resolution (Klein
-    # scales all references down together to fit VRAM).
-    reference_images: list[pathlib.Path] = []
-    aligned_directions: list[str] = []
-    if assets and visible_asset_ids:
-        reference_images, kept, dropped, kept_ids = _prioritize_scene_references(
-            assets, visible_asset_ids, settings.IMAGE_MAX_SCENE_REFERENCES
+    # Reference portraits for the framed assets, best-first and capped (see
+    # IMAGE_MAX_SCENE_REFERENCES). A capped-out subject is still drawn, from text.
+    reference_images, kept, dropped, kept_ids = _prioritize_scene_references(
+        assets,
+        [f.asset_id for f in framed if f.asset_id],
+        settings.IMAGE_MAX_SCENE_REFERENCES,
+    )
+    for a in kept:
+        logger.info(f"✓ Reference [{a.type}]: {a.name}")
+    if dropped:
+        logger.info(
+            f"↓ Dropped {len(dropped)} lower-priority reference(s): "
+            f"{', '.join(a.name for a in dropped)}"
         )
-        for a in kept:
-            logger.info(f"✓ Reference [{a.type}]: {a.name}")
-        if dropped:
-            logger.info(
-                f"↓ Dropped {len(dropped)} lower-priority reference(s) to keep "
-                f"resolution high: {', '.join(a.name for a in dropped)}"
+    subjects = []
+    for i, f in enumerate(framed):
+        asset = assets.get(f.asset_id) if f.asset_id else None
+        box, staging = placed[i] if placed else (f.box, "")
+        subjects.append(
+            SceneSubject(
+                name=f.name,
+                kind="object" if asset and asset.type == "object" else "character",
+                description=asset.description if asset else "",
+                action=", ".join(part for part in (f.action, staging) if part),
+                box=list(box) if box else None,
+                reference=kept_ids.index(f.asset_id)
+                if f.asset_id in kept_ids
+                else None,
             )
-        # Align each surviving reference with its art direction (who is doing what),
-        # in the SAME order the renderer will lay out and repaint them. Keeping these
-        # parallel is what stops one character being painted into another's pose.
-        if subject_directions:
-            aligned_directions = [subject_directions.get(aid, "") for aid in kept_ids]
-            if not any(aligned_directions):
-                aligned_directions = []
+        )
 
     logger.info(
-        f"Generating scene image for scene {scene_id} with {len(reference_images)} reference images"
+        f"Generating scene image for scene {scene_id} with "
+        f"{len(reference_images)} reference images"
+    )
+    game_log.record(
+        f"Scene image request: scene {scene_id}",
+        {
+            "visual description": visual_description,
+            "prompt": prompt_text,
+            "references": [f"{a.name} ({a.type}): {a.image_path}" for a in kept],
+            "dropped references": [a.name for a in dropped],
+            "shot": shot,
+            "subjects": [s.model_dump(exclude_defaults=True) for s in subjects],
+            "art style": art_style,
+        },
+        game_id,
     )
 
-    # Prepare output path
-    filename = f"scene_{scene_id:03d}.png"
-    output_path = scene_dir / filename
-
-    # Generate using backend
-    image_file_path = generator.generate_scene_image(
+    output_path = scene_dir / f"scene_{scene_id:03d}.png"
+    return generator.generate_scene_image(
         prompt=prompt_text,
         output_path=output_path,
-        reference_images=reference_images if reference_images else None,
+        reference_images=reference_images or None,
         art_style=art_style,
-        subject_directions=aligned_directions or None,
+        subjects=subjects or None,
     )
-
-    return image_file_path
 
 
 def _resolve_segment_voices(
@@ -442,6 +479,7 @@ def generate_asset_image_sync(
     asset_name: str,
     asset_description: str,
     art_style: str | None = None,
+    asset_type: str = "npc",
 ) -> pathlib.Path | None:
     """Generate and save an image for an asset (NPC or object) via the local backend.
 
@@ -456,6 +494,8 @@ def generate_asset_image_sync(
         asset_name: Name of the asset
         asset_description: Physical description
         art_style: Art-style key for the game
+        asset_type: "npc" or "object"; an NPC is drawn with a neutral expression so
+            each scene can set its own
 
     Returns:
         Path to the saved image file, or None if generation failed
@@ -464,8 +504,13 @@ def generate_asset_image_sync(
     asset_dir = ASSET_DIR / game_id
     asset_dir.mkdir(parents=True, exist_ok=True)
 
+    expression = (
+        "Full-body, with a calm, neutral expression and the mouth closed. "
+        if asset_type == "npc"
+        else ""
+    )
     prompt = (
-        f"{asset_name}. {asset_description} "
+        f"{asset_name}. {asset_description} {expression}"
         "Single clear, centered subject, minimal background, no text or labels."
     )
     logger.info(f"Generating asset image for: {asset_name}")

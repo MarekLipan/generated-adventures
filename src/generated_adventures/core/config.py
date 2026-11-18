@@ -35,17 +35,22 @@ class Settings(BaseSettings):
     LLM_API_KEY: str = "ollama"
 
     # Image generation backend configuration
-    # - "flux-klein":      FREE, fully local. FLUX.2 Klein [9B or 4B]. Native list of
-    #                      reference images — no stitching. 9B distilled runs in 4 steps.
+    # - "flux3-klein":     FREE, fully local. FLUX 3 Image Klein: places each
+    #                      referenced character in its own box, so scenes can have
+    #                      depth and scale (see FLUX3_* below). The default.
+    # - "flux-klein":      FREE, fully local. FLUX.2 Klein [9B or 4B], the previous
+    #                      backend: faster, but characters tend to stand side by side.
     # - "gemini":          Cloud API (requires GOOGLE_API_KEY).
     # - "http":            Local image server (this app's image_server.py) that
     #                      keeps a model warm and runs generation over HTTP. The game
     #                      becomes a thin client — see IMAGE_SERVER_URL below.
-    IMAGE_PROVIDER: Literal["flux-klein", "gemini", "http"] = "flux-klein"
+    IMAGE_PROVIDER: Literal["flux3-klein", "flux-klein", "gemini", "http"] = (
+        "flux3-klein"
+    )
 
     # Privacy guardrail: never upload reference images (including players' profile
     # photos) to a CLOUD image backend unless explicitly enabled. Local backends
-    # (flux-klein) run on-device and are unaffected. When False
+    # (flux3-klein, flux-klein) run on-device and are unaffected. When False
     # (default), the Gemini image backend generates text-to-image only and drops
     # any reference photos, so player photos never leave the machine by accident.
     ALLOW_CLOUD_IMAGE_UPLOAD: bool = False
@@ -72,7 +77,22 @@ class Settings(BaseSettings):
     # Device configuration (auto, cuda, mps, cpu)
     IMAGE_DEVICE: str = "auto"  # auto will choose mps for Mac, cuda for NVIDIA
 
-    # FLUX.2 Klein settings (for flux-klein backend)
+    # FLUX 3 Image Klein (IMAGE_PROVIDER="flux3-klein"): a 5.6B model that places up
+    # to 10 reference characters where the scene asks, from a caption that names
+    # each one and gives it a box. The repo is gated: accept the licence on its
+    # Hugging Face page once. Only the transformer, text encoder and VAE are
+    # downloaded (~19 GB); the optional 9B prompt upsampler is not used, because the
+    # scene writer already supplies the boxes.
+    FLUX3_MODEL: str = "black-forest-labs/flux-3-image-klein"
+    # The step-distilled model is trained for 16 steps.
+    FLUX3_NUM_INFERENCE_STEPS: int = 16
+    # On CUDA, "nf4" loads the transformer and text encoder in 4 bits
+    # (bitsandbytes), which fits a 10 GB card: ~6 GB peak, ~50 s per 1024x768
+    # scene with two references on an RTX 3080. "none" loads bf16 (needs ~31 GB
+    # without offload). Other devices always load bf16.
+    FLUX3_QUANTIZATION: Literal["none", "nf4"] = "nf4"
+
+    # FLUX.2 Klein (IMAGE_PROVIDER="flux-klein"), the previous local backend.
     # Distilled model with native multi-image reference support.
     # 9B distilled: 4 steps, guidance ~3.5. 4B base: ~50 steps, guidance ~3.5.
     FLUX_KLEIN_MODEL: str = "black-forest-labs/FLUX.2-klein-9B"
@@ -124,28 +144,6 @@ class Settings(BaseSettings):
     # dropped past this cap rather than dragging every character down to a thumbnail.
     IMAGE_MAX_SCENE_REFERENCES: int = 3
 
-    # ── Per-subject scene compositing (multi-character consistency) ─────────────
-    # With 2+ reference portraits in one render, FLUX conditions on them globally
-    # and their looks bleed into each other (enemies wearing the hero's clothes).
-    # When enabled, multi-subject scenes are rendered in passes instead:
-    #   1. a base scene render (composition, lighting, everyone roughly in place),
-    #   2. then each subject's own region is re-rendered (masked inpaint) using
-    #      ONLY that subject's reference portrait, so no cross-bleed is possible.
-    # Costs one extra pass per subject (slower), but characters stay themselves.
-    # Single-reference scenes skip this entirely — there is nothing to bleed.
-    IMAGE_SCENE_COMPOSITE: bool = True
-    # How much of each subject's region is repainted (0..1). Lower keeps more of the
-    # base render's pose/lighting (better blending), higher enforces the reference
-    # more strongly (better likeness). 0.75 is a balanced starting point.
-    IMAGE_COMPOSITE_STRENGTH: float = 0.75
-    # Run the per-subject inpaint passes on MPS too. Off by default: on a 32 GB
-    # Mac the base pass leaves the MPS pool near its cap, so building the inpaint
-    # pipeline (from_pipe) runs out of memory and every multi-subject scene paid
-    # for a doomed attempt before falling back. Measured on a 32 GB Mac: base pass
-    # ~190 s, so each extra pass would roughly add that again. With this off, MPS
-    # still renders the slot-pinned base pass (subjects placed left->right per
-    # their directions), just without per-subject repainting. CUDA is unaffected.
-    IMAGE_COMPOSITE_INPAINT_ON_MPS: bool = False
     # MPS has no flash-attention kernel, so the full attention matrix is
     # materialized in one allocation. With a multi-character party, 1024px
     # references OOM a 32 GB Mac (a single ~30 GB MTLBuffer); 512px fits with
@@ -173,11 +171,11 @@ class Settings(BaseSettings):
     FLUX_KLEIN_MPS_PORTRAIT_HEIGHT: int = 768
 
     # ── Local image server (image_server.py) ──────────────────────────────────
-    # The server loads the local backend (flux-klein) once, keeps it warm,
+    # The server loads the local backend (flux3-klein or flux-klein) once, keeps it warm,
     # and serves generation over HTTP. Run it with:
     #     uv run adventures-image-server
     # The server reads IMAGE_PROVIDER to decide which local backend to host, so set
-    # that to e.g. "flux-klein" IN THE SERVER's environment, and "http" in the CLIENT
+    # that to e.g. "flux3-klein" IN THE SERVER's environment, and "http" in the CLIENT
     # (game) environment.
     #
     # Bind address for the server. 0.0.0.0 = listen on all interfaces so other
@@ -230,6 +228,11 @@ class Settings(BaseSettings):
     # adventurers on human-sized problems — so not every adventure is world-ending;
     # pick a bigger scale (or "any") in the UI per generation.
     SCENARIO_DEFAULT_SCALE: str = "grounded"
+
+    # Debug view of the story knowledge graph (docs/knowledge-graph.md): a "Story
+    # graph" button on the adventure page and the /debug/graph pages. It shows the
+    # hidden plot, so it's for development and demos only; off, neither exists.
+    STORY_GRAPH_DEBUG: bool = False
 
     model_config = SettingsConfigDict(
         env_file=".env", env_file_encoding="utf-8", extra="ignore"

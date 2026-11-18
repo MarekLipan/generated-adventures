@@ -11,7 +11,9 @@ dependencies = [
     "fastapi>=0.116.1",
     "google-genai>=1.29.0",
     "httpx>=0.27.0",
+    "networkx>=3.6",
     "nicegui>=1.4.0",
+    "numpy>=2.3",
     "Pillow>=10.5.0",
     "pydantic>=2.0",
     "pydantic-ai>=0.6.2",
@@ -66,12 +68,12 @@ explicit = true
 # `uv sync --no-group local-image --no-group local-tts`.
 local-image = [
     "accelerate>=1.12.0",
-    "diffusers>=0.35.0",
+    "diffusers>=0.43.0",
     "gguf>=0.10.0",
     "safetensors>=0.7.0",
     "torch>=2.7.0",
     "torchvision>=0.22.0",
-    "transformers>=4.57.3",
+    "transformers>=5.23.0",
     # 4-bit/8-bit quantization for the Klein CUDA path. No macOS wheels; the
     # bitsandbytes path only runs on CUDA anyway.
     "bitsandbytes>=0.48.0; sys_platform != 'darwin'",
@@ -157,3 +159,26 @@ name = "Generation steps do not manage game state or saving"
 type = "forbidden"
 source_modules = ["generated_adventures.core.generation"]
 forbidden_modules = ["generated_adventures.core.game", "generated_adventures.core.persistence"]
+
+[[tool.importlinter.contracts]]
+name = "The story knowledge graph is a leaf"
+type = "forbidden"
+source_modules = ["generated_adventures.core.knowledge"]
+# models.py stores the graph's types in the save, so the graph can't import it back.
+forbidden_modules = [
+    "generated_adventures.core.character_updates",
+    "generated_adventures.core.config",
+    "generated_adventures.core.game",
+    "generated_adventures.core.generation",
+    "generated_adventures.core.image_backends",
+    "generated_adventures.core.llm",
+    "generated_adventures.core.media",
+    "generated_adventures.core.models",
+    "generated_adventures.core.names",
+    "generated_adventures.core.persistence",
+    "generated_adventures.core.prompts",
+    "generated_adventures.core.tts_backends",
+    "generated_adventures.core.voice_casting",
+    "generated_adventures.image_server",
+    "generated_adventures.webapp",
+]

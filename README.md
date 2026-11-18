@@ -38,7 +38,10 @@ changes to the party, who is in frame and who speaks. The engine applies the
 changes, then renders the illustration and the narration in parallel.
 
 Text comes from Gemini (or any OpenAI-compatible server, such as Ollama). Images
-come from FLUX.2 Klein running locally, or from Gemini. Narration comes from
+come from FLUX 3 Image Klein running locally (FLUX.2 Klein is still available),
+or from Gemini. The LLM frames each illustration: who is in it, what they do, and
+a box saying where each one stands and how big, so a foe can loom in the
+foreground while the hero stands small behind. Narration comes from
 Kokoro running locally, or from Gemini.
 
 **Architecture:** [docs/architecture.md](docs/architecture.md) has diagrams of the
@@ -61,15 +64,17 @@ cp .env.example .env    # then set GOOGLE_API_KEY
 Needs an NVIDIA GPU with about 10 GB of VRAM, or an Apple Silicon Mac with 32 GB.
 
 1. `uv sync` installs everything, including PyTorch and the model libraries.
-2. FLUX.2 Klein is gated on Hugging Face. Accept its license on the
-   [model page](https://huggingface.co/black-forest-labs/FLUX.2-klein-9B), then
+2. FLUX 3 Image Klein is gated on Hugging Face. Accept its license on the
+   [model page](https://huggingface.co/black-forest-labs/flux-3-image-klein), then
    in `.env` set `HUGGING_FACE_HUB_TOKEN` and `IMAGE_HF_OFFLINE=false` for the first
-   run, which downloads about 32 GB. After that the app runs from the local cache.
+   run, which downloads about 19 GB. After that the app runs from the local cache.
 3. Download the narration model files as described in
    [docs/narration.md](docs/narration.md).
-4. **On a Mac**, also set `FLUX_KLEIN_GGUF_TRANSFORMER` (see `.env.example`). It
-   cuts image time from about 9 minutes to 2–4; see
-   [docs/apple-silicon.md](docs/apple-silicon.md).
+4. **On a Mac**, FLUX 3 is untested. Use FLUX.2 Klein instead: set
+   `IMAGE_PROVIDER=flux-klein` and `FLUX_KLEIN_GGUF_TRANSFORMER` (see
+   `.env.example`), accept the
+   [FLUX.2 Klein license](https://huggingface.co/black-forest-labs/FLUX.2-klein-9B),
+   and expect 2–4 minutes per image; see [docs/apple-silicon.md](docs/apple-silicon.md).
 
 ### Cloud only
 
@@ -97,16 +102,18 @@ To render images on a desktop GPU while playing on a laptop, run
 
 ## Performance
 
-Time per image with FLUX.2 Klein 9B (4 steps):
+Time per image:
 
-| Hardware | Setup | Portrait | Scene |
-|---|---|---|---|
-| NVIDIA GPU, 10 GB VRAM | bitsandbytes NF4 | about 12–20 s | about 12–20 s |
-| Apple Silicon Mac, 32 GB | GGUF Q2_K transformer | about 2 min | about 4 min |
+| Model | Hardware | Setup | Portrait | Scene |
+|---|---|---|---|---|
+| FLUX 3 Image Klein (16 steps) | NVIDIA RTX 3080, 10 GB | bitsandbytes NF4 | about 15 s; 90 s from a photo | about 30–50 s |
+| FLUX.2 Klein 9B (4 steps) | NVIDIA GPU, 10 GB | bitsandbytes NF4 | about 12–20 s | about 12–20 s |
+| FLUX.2 Klein 9B (4 steps) | Apple Silicon Mac, 32 GB | GGUF Q2_K transformer | about 2 min | about 4 min |
 
-The NVIDIA figures come from the project's development notes and the Mac figures
-from `scripts/benchmark_images.py`; times vary with the exact GPU or chip. Run
-the script to measure your own hardware.
+The FLUX 3 figures were measured on an RTX 3080 with two reference characters
+per scene, the other NVIDIA figures come from the project's development notes,
+and the Mac figures from `scripts/benchmark_images.py`; times vary with the
+exact GPU or chip. Run the script to measure your own hardware.
 
 ## Development
 
@@ -137,8 +144,10 @@ The code is licensed under [Apache 2.0](LICENSE).
 
 Third-party components keep their own licenses:
 
-- **Model weights.** FLUX.2 Klein 9B is released under a non-commercial license;
-  FLUX.2 Klein 4B is Apache 2.0 and can be selected with `FLUX_KLEIN_MODEL`.
+- **Model weights.** FLUX 3 Image Klein is released under the FLUX Kommunity
+  License, which allows free commercial use only below a revenue threshold.
+  FLUX.2 Klein 9B is released under a non-commercial license; FLUX.2 Klein 4B is
+  Apache 2.0 and can be selected with `FLUX_KLEIN_MODEL`.
   Check each model's license before using it or its outputs commercially.
 - **Local narration.** The optional `local-tts` dependency group installs
   Kokoro, which uses `phonemizer` and espeak-ng, both GPL-3.0. They are installed

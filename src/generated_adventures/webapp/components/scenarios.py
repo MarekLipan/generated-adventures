@@ -127,7 +127,9 @@ async def generate_and_add_new_scenario(
     )
 
     try:
-        new_scenario = await game_flow.generate_new_scenario(theme=theme, scale=scale)
+        new_scenario = await game_flow.generate_new_scenario(
+            theme=theme, scale=scale, game_id=game_id
+        )
         logger.info(
             f"New scenario generated (theme={theme}, scale={scale}): {new_scenario.name}"
         )

@@ -10,8 +10,10 @@ from __future__ import annotations
 
 import pathlib
 
-from generated_adventures.core import game, media, persistence, prompts
+from generated_adventures.core import game, game_log, media, persistence, prompts
 from generated_adventures.core.generation import characters, recap, scenarios
+from generated_adventures.core.knowledge import sample
+from generated_adventures.core.knowledge.graph import WorldGraph
 from generated_adventures.core.models import (
     Character,
     Game,
@@ -42,7 +44,7 @@ def scenario_scale_options() -> dict[str, str]:
 
 
 async def generate_new_scenario(
-    theme: str = "any", scale: str = "any"
+    theme: str = "any", scale: str = "any", game_id: str | None = None
 ) -> ScenarioTemplate:
     """Generate a new scenario template, optionally steered to a genre and scale.
 
@@ -52,9 +54,10 @@ async def generate_new_scenario(
     existing_scenarios = persistence.load_all_scenario_templates()
 
     # Generate new scenario
-    new_scenario = await scenarios.generate_scenario_template(
-        existing_scenarios, theme=theme, scale=scale, avoid_names=_used_names()
-    )
+    with game_log.for_game(game_id):
+        new_scenario = await scenarios.generate_scenario_template(
+            existing_scenarios, theme=theme, scale=scale, avoid_names=_used_names()
+        )
 
     # Save it
     persistence.save_scenario_template(new_scenario)
@@ -78,7 +81,8 @@ def get_scenario_for_game(game_id: str) -> ScenarioTemplate | None:
 
 
 async def generate_opening_scene(game_id: str) -> None:
-    await game.generate_opening_scene(game_id)
+    with game_log.for_game(game_id):
+        await game.generate_opening_scene(game_id)
 
 
 # --- Game state access ------------------------------------------------------------
@@ -132,14 +136,16 @@ async def generate_archetypes(
     scenario_details: str | None = None,
     num_archetypes: int = 5,
     scale: str = "any",
+    game_id: str | None = None,
 ) -> list[GeneratedArchetype]:
     """Generate scenario-tailored hero archetypes for players to pick from."""
-    return await characters.generate_archetypes(
-        scenario_name=scenario_name,
-        scenario_details=scenario_details,
-        num_archetypes=num_archetypes,
-        scale=scale,
-    )
+    with game_log.for_game(game_id):
+        return await characters.generate_archetypes(
+            scenario_name=scenario_name,
+            scenario_details=scenario_details,
+            num_archetypes=num_archetypes,
+            scale=scale,
+        )
 
 
 def save_player_photo(
@@ -171,19 +177,20 @@ async def generate_hero(
     scale: str = "any",
 ) -> Character:
     """Generate a single hero (lore + portrait) from a chosen archetype."""
-    return await characters.generate_hero(
-        game_id=game_id,
-        scenario_name=scenario_name,
-        scenario_details=scenario_details,
-        archetype=archetype,
-        art_style=art_style,
-        player_index=player_index,
-        photo_path=photo_path,
-        custom_name=custom_name,
-        gender=gender,
-        avoid_names=_used_names(),
-        scale=scale,
-    )
+    with game_log.for_game(game_id):
+        return await characters.generate_hero(
+            game_id=game_id,
+            scenario_name=scenario_name,
+            scenario_details=scenario_details,
+            archetype=archetype,
+            art_style=art_style,
+            player_index=player_index,
+            photo_path=photo_path,
+            custom_name=custom_name,
+            gender=gender,
+            avoid_names=_used_names(),
+            scale=scale,
+        )
 
 
 # --- Scenes / Adventure Loop ------------------------------------------------------
@@ -194,7 +201,24 @@ def get_current_scene(game_id: str) -> Scene | None:
 
 
 async def advance_scene(game_id: str, player_action: str) -> Scene | None:
-    return await game.advance_scene(game_id, player_action)
+    with game_log.for_game(game_id):
+        return await game.advance_scene(game_id, player_action)
+
+
+# --- Story graph (debug viewer) -----------------------------------------------------
+
+
+def get_story_graph(game_id: str) -> tuple[WorldGraph, int] | None:
+    """A game's knowledge graph and its scene count, loading the save if needed."""
+    game_state = game.get_game_state(game_id) or game.load_game(game_id)
+    if game_state is None:
+        return None
+    return game_state.world_graph, len(game_state.scenes)
+
+
+def get_sample_story_graph() -> tuple[WorldGraph, int]:
+    """The hand-written sample adventure, for trying the viewer without a game."""
+    return sample.sample_graph(), sample.CURRENT_SCENE
 
 
 # --- Game persistence -------------------------------------------------------------
@@ -218,13 +242,14 @@ async def generate_scene_recap(
     current_scene_index: int,
 ) -> RecapResponse:
     """Recap the adventure up to the current scene for returning players."""
-    return await recap.generate_scene_recap(
-        game_id=game_id,
-        scenario_name=scenario_name,
-        scenes=scenes,
-        characters=characters,
-        current_scene_index=current_scene_index,
-    )
+    with game_log.for_game(game_id):
+        return await recap.generate_scene_recap(
+            game_id=game_id,
+            scenario_name=scenario_name,
+            scenes=scenes,
+            characters=characters,
+            current_scene_index=current_scene_index,
+        )
 
 
 async def generate_recap_voiceover(

@@ -3,8 +3,8 @@
 
 Renders party portraits, a single-character scene and a multi-character scene,
 then prints how long each step took. It uses the IMAGE_PROVIDER and device
-settings from .env, so the same script benchmarks the Mac (GGUF on MPS) and the
-CUDA desktop (bitsandbytes).
+settings from .env, so the same script benchmarks FLUX 3 or FLUX.2 Klein, on the
+Mac (MPS) or the CUDA desktop (bitsandbytes).
 
     uv run python scripts/benchmark_images.py             # two characters
     uv run python scripts/benchmark_images.py --party 3   # three-character scene
@@ -18,7 +18,7 @@ import pathlib
 import time
 
 from generated_adventures.core.config import settings
-from generated_adventures.core.image_backends import get_image_generator
+from generated_adventures.core.image_backends import SceneSubject, get_image_generator
 
 PARTY = [
     (
@@ -73,6 +73,7 @@ def main() -> int:
 
     generator = timed("load model", get_image_generator)
     party = PARTY[: args.party]
+    n = len(party)
 
     portraits = []
     for name, look, _ in party:
@@ -102,7 +103,17 @@ def main() -> int:
                 PARTY_SCENE,
                 args.out / "bench_scene_party.png",
                 reference_images=portraits,
-                subject_directions=[f"{name} {action}" for name, _, action in party],
+                subjects=[
+                    SceneSubject(
+                        name=name,
+                        description=look,
+                        action=action,
+                        # Side by side, each in its own column.
+                        box=[150, i * 1000 // n, 1000, (i + 1) * 1000 // n],
+                        reference=i,
+                    )
+                    for i, (name, look, action) in enumerate(party)
+                ],
             ),
         )
 

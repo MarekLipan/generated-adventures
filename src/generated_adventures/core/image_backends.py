@@ -1,16 +1,36 @@
 """Image generation backends for different providers."""
 
 import io
+import json
 import logging
 import pathlib
 import threading
 from abc import ABC, abstractmethod
+from typing import Literal
 
 from PIL import Image
+from pydantic import BaseModel, Field
 
+from . import game_log
 from .config import settings
 
 logger = logging.getLogger(__name__)
+
+
+def _log_render(stage: str, prompt: str, references: int, **extra: object) -> None:
+    """Record the exact prompt a local pipeline is about to run.
+
+    Inside a game it goes to the game's log; on the standalone image server, which
+    has no game, it goes to the app log.
+    """
+    if game_log.current_game():
+        game_log.record(
+            f"Image render: {stage}",
+            {"prompt": prompt, "settings": {"references": references, **extra}},
+        )
+    else:
+        logger.info(f"Image render: {stage} ({references} refs): {prompt}")
+
 
 # Serializes GPU inference. Local FLUX pipelines share one CUDA context and use
 # CPU offload hooks, so they are NOT safe to run concurrently — parallel calls
@@ -58,6 +78,31 @@ def resolve_art_style(art_style: str | None) -> str | None:
     if not art_style:
         return None
     return ART_STYLES.get(art_style.lower())
+
+
+class SceneSubject(BaseModel):
+    """One figure or object a scene illustration shows, as the scene writer framed it.
+
+    `reference` is the index of this subject's portrait in the scene's reference
+    images, or None when it has none (drawn from its description alone). `box` is
+    where it stands in the frame and how big it is: [top, left, bottom, right] on a
+    0-1000 grid, like FLUX 3's layout boxes.
+    """
+
+    name: str
+    kind: Literal["character", "object"] = "character"
+    description: str = ""
+    action: str = ""
+    box: list[int] | None = Field(default=None, min_length=4, max_length=4)
+    reference: int | None = None
+
+
+def describe_subjects(subjects: list[SceneSubject] | None) -> str:
+    """The subjects as one sentence, for backends that take a plain prompt."""
+    parts = [
+        f"{s.name} {s.action}".strip() if s.action else s.name for s in subjects or []
+    ]
+    return f"In the image: {'; '.join(parts)}." if parts else ""
 
 
 def _filter_cloud_references(
@@ -154,7 +199,7 @@ class ImageGenerator(ABC):
         output_path: pathlib.Path,
         reference_images: list[pathlib.Path] | None = None,
         art_style: str | None = None,
-        subject_directions: list[str] | None = None,
+        subjects: list[SceneSubject] | None = None,
     ) -> pathlib.Path | None:
         """Generate a scene image with optional character references.
 
@@ -164,6 +209,8 @@ class ImageGenerator(ABC):
             reference_images: Optional list of character/asset images for consistency
             art_style: Optional art-style key ("painterly_hero",
                 "artstation_realism"); None uses the backend default.
+            subjects: Who and what is in frame, with their actions and boxes; each
+                one's `reference` indexes `reference_images`.
 
         Returns:
             Path to saved image or None if generation failed
@@ -246,12 +293,12 @@ class GeminiImageGenerator(ImageGenerator):
         output_path: pathlib.Path,
         reference_images: list[pathlib.Path] | None = None,
         art_style: str | None = None,
-        subject_directions: list[str] | None = None,
+        subjects: list[SceneSubject] | None = None,
     ) -> pathlib.Path | None:
         from google.genai import types as genai_types
 
         return self._render(
-            prompt,
+            f"{prompt} {describe_subjects(subjects)}".strip(),
             output_path,
             reference_images,
             art_style,
@@ -260,7 +307,77 @@ class GeminiImageGenerator(ImageGenerator):
         )
 
 
-class FluxKleinImageGenerator(ImageGenerator):
+class LocalFluxBackend(ImageGenerator):
+    """What the on-device FLUX backends share: device choice, seeds and sizes."""
+
+    device: str = "cpu"
+    cpu_offload_enabled: bool = False
+
+    def _get_device(self) -> str:
+        import torch
+
+        if settings.IMAGE_DEVICE != "auto":
+            return settings.IMAGE_DEVICE
+        if torch.cuda.is_available():
+            return "cuda"
+        elif torch.backends.mps.is_available():
+            return "mps"
+        logger.warning("No GPU detected, using CPU (will be very slow)")
+        return "cpu"
+
+    def _make_generator(self):
+        import torch
+
+        gen_device = "cpu" if self.cpu_offload_enabled else self.device
+        try:
+            return torch.Generator(device=gen_device)
+        except Exception:
+            return torch.Generator()
+
+    def _scene_size(self) -> tuple:
+        """(width, height) for a scene render, trimmed on MPS.
+
+        Unified-memory Macs pay a full attention allocation with no flash
+        kernel, so a smaller canvas cuts peak memory sharply. CUDA keeps the
+        full size.
+        """
+        if self.device == "mps":
+            return (
+                settings.FLUX_KLEIN_MPS_SCENE_WIDTH,
+                settings.FLUX_KLEIN_MPS_SCENE_HEIGHT,
+            )
+        return settings.FLUX_KLEIN_SCENE_WIDTH, settings.FLUX_KLEIN_SCENE_HEIGHT
+
+    def _portrait_size(self) -> tuple:
+        """(width, height) for a character portrait, trimmed on MPS."""
+        if self.device == "mps":
+            return (
+                settings.FLUX_KLEIN_MPS_PORTRAIT_WIDTH,
+                settings.FLUX_KLEIN_MPS_PORTRAIT_HEIGHT,
+            )
+        return (
+            settings.FLUX_KLEIN_PORTRAIT_WIDTH,
+            settings.FLUX_KLEIN_PORTRAIT_HEIGHT,
+        )
+
+    def _device_vram_gb(self) -> float | None:
+        """Total VRAM of the active accelerator in GB, or None if unknown.
+
+        Used to decide between model-level and sequential CPU offload. MPS shares
+        unified memory with the host, so there is no dedicated-VRAM figure to gate
+        on — return None there to keep the existing model-offload behaviour.
+        """
+        import torch
+
+        try:
+            if self.device == "cuda":
+                return torch.cuda.get_device_properties(0).total_memory / 1e9
+        except Exception:
+            pass
+        return None
+
+
+class FluxKleinImageGenerator(LocalFluxBackend):
     """Image generator using FLUX.2 Klein [9B or 4B] — native multi-reference.
 
     - Native multi-image: pass image=[img1, img2, ...] directly, no stitching.
@@ -288,10 +405,6 @@ class FluxKleinImageGenerator(ImageGenerator):
 
             hf_token = settings.HUGGING_FACE_HUB_TOKEN or None
             self.cpu_offload_enabled = False
-            # Which offload strategy is active ("model" | "sequential" | None).
-            # Tracked so it can be re-applied if accelerate's hooks are ever removed
-            # (e.g. diffusers' from_pipe strips them off shared components).
-            self._offload_mode = None
 
             # Fast path: bitsandbytes-quantized transformer + text encoder on CUDA.
             # Both modules are loaded already quantized, so model-level CPU offload
@@ -307,7 +420,6 @@ class FluxKleinImageGenerator(ImageGenerator):
                     )
                     self.pipe.enable_model_cpu_offload(device=self.device)
                     self.cpu_offload_enabled = True
-                    self._offload_mode = "model"
                     logger.info(
                         f"✓ Klein loaded via bitsandbytes ({klein_quant}) "
                         "with model CPU offload"
@@ -350,7 +462,6 @@ class FluxKleinImageGenerator(ImageGenerator):
                         )
                         self.pipe.enable_model_cpu_offload(device=self.device)
                         self.cpu_offload_enabled = True
-                        self._offload_mode = "model"
                     self._finalize_vae()
                     logger.info("✓ FLUX.2 Klein pipeline ready (GGUF)")
                     return
@@ -385,14 +496,12 @@ class FluxKleinImageGenerator(ImageGenerator):
 
                     if not fits_whole_module:
                         self.pipe.enable_sequential_cpu_offload(device=self.device)
-                        self._offload_mode = "sequential"
                         logger.info(
                             f"✓ Sequential CPU offload enabled (bfloat16; VRAM "
                             f"{vram_gb:.0f} GB too small for whole-module offload)"
                         )
                     else:
                         self.pipe.enable_model_cpu_offload(device=self.device)
-                        self._offload_mode = "model"
                         logger.info("✓ Model CPU offload enabled (bfloat16 model)")
                     self.cpu_offload_enabled = True
                 except Exception as offload_err:
@@ -544,8 +653,7 @@ class FluxKleinImageGenerator(ImageGenerator):
         casting, so if the VAE's weights are float32 while the transformer runs in
         bfloat16 the decode dies with "Input type (struct c10::BFloat16) and bias
         type (float) should be the same". Accelerate's offload hooks normally hide
-        this by aligning inputs, so it only surfaces when those hooks are absent
-        (e.g. after `from_pipe` detaches them to build the inpaint pipeline).
+        this by aligning inputs, so it only surfaces when those hooks are absent.
 
         Casting the small latent tensor to the VAE's own dtype fixes it at the
         source, for every pipeline sharing this VAE, regardless of offload mode.
@@ -583,69 +691,6 @@ class FluxKleinImageGenerator(ImageGenerator):
             pass
         # Guard against latent/VAE dtype mismatches at decode time (see above).
         self._patch_vae_decode_dtype()
-
-    def _get_device(self) -> str:
-        import torch
-
-        if settings.IMAGE_DEVICE != "auto":
-            return settings.IMAGE_DEVICE
-        if torch.cuda.is_available():
-            return "cuda"
-        elif torch.backends.mps.is_available():
-            return "mps"
-        logger.warning("No GPU detected, using CPU (will be very slow)")
-        return "cpu"
-
-    def _make_generator(self):
-        import torch
-
-        gen_device = "cpu" if self.cpu_offload_enabled else self.device
-        try:
-            return torch.Generator(device=gen_device)
-        except Exception:
-            return torch.Generator()
-
-    def _scene_size(self) -> tuple:
-        """(width, height) for a scene render, trimmed on MPS.
-
-        Unified-memory Macs pay a full attention allocation with no flash
-        kernel, so a smaller canvas cuts peak memory sharply. CUDA keeps the
-        full size.
-        """
-        if self.device == "mps":
-            return (
-                settings.FLUX_KLEIN_MPS_SCENE_WIDTH,
-                settings.FLUX_KLEIN_MPS_SCENE_HEIGHT,
-            )
-        return settings.FLUX_KLEIN_SCENE_WIDTH, settings.FLUX_KLEIN_SCENE_HEIGHT
-
-    def _portrait_size(self) -> tuple:
-        """(width, height) for a character portrait, trimmed on MPS."""
-        if self.device == "mps":
-            return (
-                settings.FLUX_KLEIN_MPS_PORTRAIT_WIDTH,
-                settings.FLUX_KLEIN_MPS_PORTRAIT_HEIGHT,
-            )
-        return (
-            settings.FLUX_KLEIN_PORTRAIT_WIDTH,
-            settings.FLUX_KLEIN_PORTRAIT_HEIGHT,
-        )
-
-    def _device_vram_gb(self) -> float | None:
-        """Total VRAM of the active accelerator in GB, or None if unknown.
-
-        Used to decide between model-level and sequential CPU offload. MPS shares
-        unified memory with the host, so there is no dedicated-VRAM figure to gate
-        on — return None there to keep the existing model-offload behaviour.
-        """
-        import torch
-
-        try:
-            if self.device == "cuda":
-                return torch.cuda.get_device_properties(0).total_memory / 1e9
-        except Exception:
-            pass
-        return None
 
     def generate_character_image(
         self,
@@ -689,6 +734,9 @@ class FluxKleinImageGenerator(ImageGenerator):
             )
             if ref is not None:
                 kwargs["image"] = [ref]
+            _log_render(
+                "portrait", enhanced_prompt, int(ref is not None), output=output_path
+            )
             with _GPU_LOCK:
                 image = self.pipe(**kwargs).images[0]
             image.save(output_path)
@@ -698,208 +746,17 @@ class FluxKleinImageGenerator(ImageGenerator):
             logger.error(f"FLUX.2 Klein character generation failed: {e}")
             return None
 
-    def _reapply_offload(self, pipe) -> None:
-        """Re-enable the configured CPU-offload strategy on `pipe`.
-
-        diffusers' `from_pipe` strips accelerate's offload hooks off the shared
-        modules; those hooks also handle device/dtype placement, so without this
-        the next decode fails ("Input type BFloat16 and bias type float"). Both
-        the base and inpaint pipelines share modules, so re-hooking covers both.
-        """
-        mode = getattr(self, "_offload_mode", None)
-        if not mode:
-            return
-        try:
-            if mode == "sequential":
-                pipe.enable_sequential_cpu_offload(device=self.device)
-            else:
-                pipe.enable_model_cpu_offload(device=self.device)
-        except Exception as e:  # noqa: BLE001 - already-hooked pipelines raise; harmless
-            logger.debug(f"Offload re-apply skipped: {e}")
-
-    def _get_inpaint_pipe(self):
-        """Lazily build the Klein inpaint pipeline from the loaded pipeline's parts.
-
-        `from_pipe` reuses the already-resident transformer/text-encoder/VAE, so
-        this costs no extra VRAM and no extra download — but it also REMOVES the
-        offload hooks from those shared modules, which would break the base
-        pipeline's next decode. We therefore re-apply offload to both pipelines.
-        Returns None if the installed diffusers has no Klein inpaint pipeline.
-        """
-        if getattr(self, "_inpaint_pipe", None) is not None:
-            return self._inpaint_pipe
-        try:
-            from diffusers import Flux2KleinInpaintPipeline
-        except ImportError:
-            logger.warning(
-                "Flux2KleinInpaintPipeline unavailable in this diffusers build"
-            )
-            return None
-        try:
-            self._inpaint_pipe = Flux2KleinInpaintPipeline.from_pipe(self.pipe)
-            # from_pipe detached the offload hooks from the shared modules —
-            # restore them on both pipelines before either is used again.
-            self._reapply_offload(self._inpaint_pipe)
-            self._reapply_offload(self.pipe)
-            logger.info("✓ Klein inpaint pipeline ready (shared components)")
-            return self._inpaint_pipe
-        except Exception as e:  # noqa: BLE001 - fall back to single-pass rendering
-            logger.warning(f"Could not build Klein inpaint pipeline: {e}")
-            self._inpaint_pipe = None
-            # Make sure the base pipeline is still usable even if from_pipe half-ran.
-            self._reapply_offload(self.pipe)
-            return None
-
-    @staticmethod
-    def _subject_regions(n: int, width: int, height: int) -> list[tuple]:
-        """Split the frame into n side-by-side subject regions (left→right).
-
-        Regions overlap slightly and leave headroom/footroom so a repainted figure
-        blends into the surrounding plate instead of ending on a hard rectangle.
-        """
-        regions = []
-        band = width / max(n, 1)
-        pad = band * 0.10
-        top = int(height * 0.06)
-        bottom = int(height * 0.98)
-        for i in range(n):
-            left = max(0, int(i * band - pad))
-            right = min(width, int((i + 1) * band + pad))
-            regions.append((left, top, right, bottom))
-        return regions
-
-    @staticmethod
-    def _slot_names(n: int) -> list[str]:
-        """Human position labels for the left→right subject slots."""
-        if n == 1:
-            return ["center"]
-        if n == 2:
-            return ["left", "right"]
-        if n == 3:
-            return ["left", "center", "right"]
-        return [f"position {i + 1} from the left" for i in range(n)]
-
-    def _composite_scene(
-        self,
-        prompt: str,
-        suffix: str,
-        refs: list["Image.Image"],
-        subject_directions: list[str] | None = None,
-    ):
-        """Render a scene, then repaint each subject with only their own reference.
-
-        Pass 1 establishes composition/lighting with all references (poses and
-        placement come out coherent). Passes 2..n+1 mask one subject's region at a
-        time and re-render it conditioned on that subject's portrait ALONE — so one
-        character's clothing can never bleed onto another.
-
-        `subject_directions` (parallel to `refs`) says who each subject is and what
-        they are doing. It is used to pin each subject to a specific left→right slot
-        in the base prompt AND in its own refinement pass, so the figure we repaint
-        with a given portrait is the one actually meant to be there (otherwise the
-        model may place them in a different order and characters get swapped).
-        """
-        from PIL import ImageDraw, ImageFilter
-
-        n = len(refs)
-        width, height = self._scene_size()
-        slots = self._slot_names(n)
-        directions = list(subject_directions or [])
-        if len(directions) != n:
-            directions = []
-
-        if directions:
-            layout = " ".join(
-                f"On the {slot}: {d}."
-                for slot, d in zip(slots, directions, strict=True)
-            )
-            base_prompt = (
-                f"{prompt}. Place the characters exactly as follows, each clearly "
-                f"separated and distinctly dressed: {layout} "
-                f"Wide cinematic composition, landscape orientation. {suffix}"
-            )
-        else:
-            base_prompt = (
-                f"{prompt}. {n} distinct characters, each clearly separated and distinctly "
-                f"dressed, evenly spaced across the frame. "
-                f"Wide cinematic composition, landscape orientation. {suffix}"
-            )
-        # Render the base plate FIRST, with the untouched pipeline. Building the
-        # inpaint pipeline mutates shared modules, so doing it before this render
-        # risks losing the whole image; this way a refinement failure only costs
-        # us the polish, never the scene.
-        logger.info(f"FLUX.2 Klein: compositing scene — base pass ({n} subjects)...")
-        with _GPU_LOCK:
-            canvas = self.pipe(
-                prompt=base_prompt,
-                image=refs,
-                guidance_scale=settings.FLUX_KLEIN_GUIDANCE_SCALE,
-                num_inference_steps=settings.FLUX_KLEIN_NUM_INFERENCE_STEPS,
-                height=height,
-                width=width,
-                generator=self._make_generator(),
-            ).images[0]
-
-        if self.device == "mps" and not settings.IMAGE_COMPOSITE_INPAINT_ON_MPS:
-            # The slot-pinned base plate already carries the layout; the repaint
-            # passes don't fit in unified memory alongside it (see config).
-            logger.info("Compositing: inpaint passes off on MPS; using base render")
-            return canvas
-
-        inpaint = self._get_inpaint_pipe()
-        if inpaint is None:
-            # No masked-refinement available — the base plate is still a valid
-            # scene (equivalent to the old single-pass render), so keep it.
-            logger.info("Compositing: no inpaint pipeline; using base render")
-            return canvas
-
-        strength = float(settings.IMAGE_COMPOSITE_STRENGTH)
-        for i, (ref, box) in enumerate(
-            zip(refs, self._subject_regions(n, width, height), strict=True), 1
-        ):
-            mask = Image.new("L", (width, height), 0)
-            ImageDraw.Draw(mask).rectangle(box, fill=255)
-            # Feather the mask so the repainted region blends with the plate.
-            mask = mask.filter(ImageFilter.GaussianBlur(24))
-            who = directions[i - 1] if directions else ""
-            subject_prompt = (
-                (f"This is {who}. " if who else "")
-                + "Repaint ONLY this character to exactly match the reference portrait — "
-                "same face, hair, clothing and gear. Keep the existing pose, scale, "
-                f"lighting and background. {suffix}"
-            )
-            logger.info(f"FLUX.2 Klein: compositing subject {i}/{n}...")
-            try:
-                with _GPU_LOCK:
-                    canvas = inpaint(
-                        prompt=subject_prompt,
-                        image=canvas,
-                        image_reference=[ref],
-                        mask_image=mask,
-                        strength=strength,
-                        guidance_scale=settings.FLUX_KLEIN_GUIDANCE_SCALE,
-                        num_inference_steps=settings.FLUX_KLEIN_NUM_INFERENCE_STEPS,
-                        height=height,
-                        width=width,
-                        generator=self._make_generator(),
-                    ).images[0]
-            except Exception as e:  # noqa: BLE001 - keep whatever we have so far
-                logger.warning(
-                    f"Subject {i} refinement failed ({e}); keeping current render"
-                )
-                break
-        return canvas
-
     def generate_scene_image(
         self,
         prompt: str,
         output_path: pathlib.Path,
         reference_images: list[pathlib.Path] | None = None,
         art_style: str | None = None,
-        subject_directions: list[str] | None = None,
+        subjects: list[SceneSubject] | None = None,
     ) -> pathlib.Path | None:
         try:
             suffix = self._style_suffix(art_style)
+            prompt = f"{prompt} {describe_subjects(subjects)}".strip()
             scene_w, scene_h = self._scene_size()
             if reference_images:
                 # MPS has no flash-attention kernel and materializes the full
@@ -934,31 +791,6 @@ class FluxKleinImageGenerator(ImageGenerator):
                 refs = [_pad_to_square(Image.open(p), ref_size) for p in existing]
 
                 n = len(refs)
-                # With 2+ references in a single render, Klein conditions on them
-                # globally and their looks cross-contaminate (an enemy ends up in the
-                # hero's clothes). Render the scene once for composition, then repaint
-                # each subject's own region using ONLY that subject's reference.
-                if n > 1 and settings.IMAGE_SCENE_COMPOSITE:
-                    try:
-                        composed = self._composite_scene(
-                            prompt, suffix, refs, subject_directions
-                        )
-                    except Exception as comp_err:  # noqa: BLE001 - never lose the scene
-                        logger.warning(
-                            f"Scene compositing failed ({comp_err}); "
-                            "falling back to a single multi-reference render"
-                        )
-                        # from_pipe may have detached offload hooks — restore them
-                        # so the fallback render below still works.
-                        self._reapply_offload(self.pipe)
-                        composed = None
-                    if composed is not None:
-                        composed.save(output_path)
-                        logger.info(
-                            f"✓ FLUX.2 Klein: Saved composited scene ({n} subjects) to {output_path}"
-                        )
-                        return output_path
-
                 enhanced_prompt = (
                     f"Keep all {n} reference character(s) consistent — same face, "
                     f"hair, clothing and gear. {prompt}. "
@@ -967,6 +799,7 @@ class FluxKleinImageGenerator(ImageGenerator):
                 logger.info(
                     f"FLUX.2 Klein: Generating scene with {n} native reference image(s)..."
                 )
+                _log_render("scene", enhanced_prompt, n)
                 with _GPU_LOCK:
                     result = self.pipe(
                         prompt=enhanced_prompt,
@@ -983,6 +816,7 @@ class FluxKleinImageGenerator(ImageGenerator):
                     f"{suffix}"
                 )
                 logger.info("FLUX.2 Klein: Generating scene (no references)...")
+                _log_render("scene", enhanced_prompt, 0)
                 with _GPU_LOCK:
                     result = self.pipe(
                         prompt=enhanced_prompt,
@@ -1047,21 +881,19 @@ class HttpImageGenerator(ImageGenerator):
         output_path: pathlib.Path,
         references: list[pathlib.Path],
         art_style: str | None,
-        directions: list[str] | None = None,
+        subjects: list[SceneSubject] | None = None,
     ) -> pathlib.Path | None:
         """POST the prompt with reference images as `field`; save the returned PNG.
 
-        `directions`, if given, holds one entry per reference (who that subject is
-        and what they're doing) and is sent alongside them in the same order.
+        `subjects` go along as JSON. A reference file that is missing is skipped,
+        so each subject's `reference` index is renumbered to match what was sent.
         """
         data: dict[str, str | list[str]] = {"prompt": prompt}
         if art_style:
             data["art_style"] = art_style
-        if directions is not None and len(directions) != len(references):
-            directions = None  # can't be matched to the references
 
         files = []
-        sent_directions = []
+        sent_index: dict[int, int] = {}
         open_handles = []
         try:
             for i, ref in enumerate(references):
@@ -1071,11 +903,19 @@ class HttpImageGenerator(ImageGenerator):
                     continue
                 fh = ref.open("rb")
                 open_handles.append(fh)
+                sent_index[i] = len(files)
                 files.append((field, (ref.name, fh, "image/png")))
-                if directions is not None:
-                    sent_directions.append(directions[i])
-            if any(sent_directions):
-                data["subject_directions"] = sent_directions
+            if subjects:
+                data["subjects"] = json.dumps(
+                    [
+                        s.model_copy(
+                            update={"reference": sent_index.get(s.reference)}
+                            if s.reference is not None
+                            else {}
+                        ).model_dump()
+                        for s in subjects
+                    ]
+                )
 
             png = self._post(endpoint, data=data, files=files or None)
         finally:
@@ -1111,7 +951,7 @@ class HttpImageGenerator(ImageGenerator):
         output_path: pathlib.Path,
         reference_images: list[pathlib.Path] | None = None,
         art_style: str | None = None,
-        subject_directions: list[str] | None = None,
+        subjects: list[SceneSubject] | None = None,
     ) -> pathlib.Path | None:
         return self._render(
             "/generate/scene",
@@ -1120,7 +960,7 @@ class HttpImageGenerator(ImageGenerator):
             output_path,
             reference_images or [],
             art_style,
-            subject_directions,
+            subjects,
         )
 
 
@@ -1137,7 +977,11 @@ def get_image_generator() -> ImageGenerator:
 
     logger.info(f"Initializing image generator: {provider}")
 
-    if provider == "flux-klein":
+    if provider == "flux3-klein":
+        from .flux3_backend import Flux3KleinImageGenerator
+
+        return Flux3KleinImageGenerator()
+    elif provider == "flux-klein":
         return FluxKleinImageGenerator()
     elif provider == "http":
         return HttpImageGenerator(
@@ -1152,7 +996,7 @@ def get_image_generator() -> ImageGenerator:
     else:
         raise ValueError(
             f"Invalid IMAGE_PROVIDER: {provider}. "
-            f"Must be 'flux-klein', 'http', or 'gemini'"
+            "Must be 'flux3-klein', 'flux-klein', 'http', or 'gemini'"
         )
 
 
@@ -1164,6 +1008,8 @@ def _local_backend_for_server() -> ImageGenerator:
     """
     provider = settings.IMAGE_PROVIDER.lower()
     if provider == "http":
-        logger.info("IMAGE_PROVIDER='http' on the server; hosting 'flux-klein'.")
-        return FluxKleinImageGenerator()
+        logger.info("IMAGE_PROVIDER='http' on the server; hosting 'flux3-klein'.")
+        from .flux3_backend import Flux3KleinImageGenerator
+
+        return Flux3KleinImageGenerator()
     return get_image_generator()

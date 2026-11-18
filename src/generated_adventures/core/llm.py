@@ -2,13 +2,19 @@
 
 import asyncio
 import logging
+import time
 from collections.abc import Callable
 
 from google.genai.errors import ClientError, ServerError
 from pydantic_ai import Agent, NativeOutput
+from pydantic_ai.messages import ModelMessage, ModelResponse
+from pydantic_ai.models import ModelRequestParameters
 from pydantic_ai.models.google import GoogleModel
+from pydantic_ai.models.wrapper import WrapperModel
 from pydantic_ai.providers.google import GoogleProvider
+from pydantic_ai.settings import ModelSettings
 
+from . import game_log
 from .config import settings
 
 logger = logging.getLogger(__name__)
@@ -53,7 +59,71 @@ def text_agent(output_type):
     Native JSON output produces no function-call parts, so it sidesteps the issue
     entirely — and works the same way for the local OpenAI-compatible backends.
     """
-    return Agent(model=get_text_model(), output_type=NativeOutput(output_type))
+    return Agent(
+        model=LoggedModel(get_text_model()), output_type=NativeOutput(output_type)
+    )
+
+
+class LoggedModel(WrapperModel):
+    """Writes every request and reply of the wrapped model to the game log.
+
+    Wrapping the model rather than the agent catches every call, including
+    pydantic-ai's own validation retries and our plot fix-up follow-ups.
+    """
+
+    async def request(
+        self,
+        messages: list[ModelMessage],
+        model_settings: ModelSettings | None,
+        model_request_parameters: ModelRequestParameters,
+    ) -> ModelResponse:
+        output = model_request_parameters.output_object
+        title = f"Text model: {self.model_name}" + (
+            f" → {output.name}" if output and output.name else ""
+        )
+        sections = _render_request(messages)
+        started = time.monotonic()
+        try:
+            response = await self.wrapped.request(
+                messages, model_settings, model_request_parameters
+            )
+        except Exception as e:
+            sections["error"] = f"{type(e).__name__}: {e}"
+            game_log.record(title, sections)
+            raise
+        sections["reply"] = "\n\n".join(_render_part(p) for p in response.parts)
+        sections["took"] = f"{time.monotonic() - started:.1f}s, {response.usage}"
+        game_log.record(title, sections)
+        return response
+
+
+def _render_request(messages: list[ModelMessage]) -> dict[str, object]:
+    """The messages new in this call; earlier turns were logged by earlier calls."""
+    last_reply = max(
+        (i for i, m in enumerate(messages) if isinstance(m, ModelResponse)),
+        default=-1,
+    )
+    sections: dict[str, object] = {}
+    if last_reply >= 0:
+        sections["continues"] = (
+            f"a conversation of {last_reply + 1} earlier message(s), logged above"
+        )
+    for message in messages[last_reply + 1 :]:
+        for part in message.parts:
+            name = part.part_kind
+            while name in sections:
+                name += "+"
+            sections[name] = _render_part(part)
+    return sections
+
+
+def _render_part(part) -> str:
+    content = getattr(part, "content", None)
+    if isinstance(content, str):
+        return game_log.pretty(content)
+    if content is None and hasattr(part, "args"):  # a tool call
+        return f"{part.tool_name}({part.args})"
+    return game_log.pretty(str(content))
 
 
 # Retry configuration for API calls

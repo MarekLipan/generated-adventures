@@ -8,10 +8,10 @@ from ..image_backends import ImageGenerator
 from ..llm import retry_on_overload, text_agent
 from ..media import (
     ASSET_DIR,
+    frame_subjects,
     generate_asset_image_sync,
     generate_scene_image_sync,
     generate_scene_voiceover,
-    resolve_image_subject_ids,
     shared_image_generator,
 )
 from ..models import (
@@ -32,6 +32,7 @@ from ..prompts import (
     format_existing_locations,
     scene_scale_section,
 )
+from ..shots import recent_shots_note
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +48,7 @@ def _make_scene(
     inventory_changes: list = None,
     skill_changes: list = None,
     stat_changes: list = None,
+    shot: str | None = None,
 ) -> Scene:
     """Helper to create a Scene object from generated data.
 
@@ -61,6 +63,7 @@ def _make_scene(
         inventory_changes: List of CharacterInventoryChange objects from this scene
         skill_changes: List of CharacterSkillChange objects from this scene
         stat_changes: List of CharacterStatChange objects from this scene
+        shot: How the scene's illustration was framed (see core/shots.py)
     """
     return Scene(
         id=scene_id,
@@ -74,6 +77,7 @@ def _make_scene(
         inventory_changes=inventory_changes or [],
         skill_changes=skill_changes or [],
         stat_changes=stat_changes or [],
+        shot=shot,
     )
 
 
@@ -169,6 +173,7 @@ def _process_scene_assets(
                     new_asset.name,
                     new_asset.description,
                     art_style,
+                    new_asset.type,
                 )
                 if asset_image_path:
                     new_asset.image_path = (
@@ -282,11 +287,9 @@ async def _run_scene(
         updated_assets = existing_assets
         visible_asset_ids = []
 
-    # Reference only the art-directed in-frame subjects (reference isolation) so the
-    # image fits the beat and other figures don't copy a referenced character's look.
-    image_ref_ids, subject_directions = resolve_image_subject_ids(
-        generated.image_subjects, updated_assets, visible_asset_ids
-    )
+    # Only the art-directed in-frame subjects are drawn and referenced, so the image
+    # fits the beat and other figures don't copy a referenced character's look.
+    framed = frame_subjects(generated.image_subjects, updated_assets, visible_asset_ids)
 
     # Generate scene image and voiceover in background threads (concurrently)
     # Now we can include asset images in scene generation (generator acquired above)
@@ -301,9 +304,9 @@ async def _run_scene(
         scenario_name,
         generated.game_status,
         updated_assets,
-        image_ref_ids,
+        framed,
         art_style,
-        subject_directions,
+        generated.shot,
     )
 
     voiceover_task = generate_scene_voiceover(
@@ -348,6 +351,7 @@ async def _run_scene(
         inventory_changes=generated.inventory_changes,
         skill_changes=generated.skill_changes,
         stat_changes=generated.stat_changes,
+        shot=generated.shot,
     )
     scene.voiceover_path = voiceover_web_path
     scene.location_reference = processed_location_ref
@@ -560,6 +564,13 @@ async def generate_next_scene(
         history_context = "FULL CONVERSATION HISTORY:\n\n" + "\n\n---\n\n".join(
             history_parts
         )
+
+    # The last few illustration shots, so the writer varies the framing.
+    recent_shots = recent_shots_note(
+        [entry.get("shot") for entry in conversation_history or []]
+    )
+    if recent_shots:
+        history_context += f"\n\n{recent_shots}"
 
     # Current action context (this is the response to the last prompt)
     action_context = (

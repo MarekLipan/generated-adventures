@@ -134,6 +134,7 @@ async def _on_style_chosen(
             scenario_name=scenario_name,
             scenario_details=scenario_details,
             scale=scenario_scale,
+            game_id=game_id,
         )
     except Exception as e:
         logger.error(f"Error generating archetypes: {e}", exc_info=True)

@@ -1,6 +1,7 @@
 """The cloud (Gemini) and remote (HTTP) image backends, with their transports faked."""
 
 import io
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -10,6 +11,7 @@ from generated_adventures.core.config import settings
 from generated_adventures.core.image_backends import (
     GeminiImageGenerator,
     HttpImageGenerator,
+    SceneSubject,
 )
 
 
@@ -159,19 +161,29 @@ def test_missing_reference_files_are_skipped(http, tmp_path):
     assert calls[0]["fields"] == []
 
 
-def test_http_scene_sends_directions_aligned_with_references(http, photo, tmp_path):
+def test_http_scene_renumbers_subjects_past_a_missing_reference(http, photo, tmp_path):
     backend, calls = http
 
     backend.generate_scene_image(
         "A battle",
         tmp_path / "scene.png",
         reference_images=[photo, tmp_path / "gone.png", photo],
-        subject_directions=["Elara raises a lantern", "Ghost", ""],
+        subjects=[
+            SceneSubject(name="Elara", action="raises a lantern", reference=0),
+            SceneSubject(name="Ghost", reference=1),
+            SceneSubject(name="Gareth", box=[100, 600, 1000, 1000], reference=2),
+        ],
     )
 
-    # The missing reference takes its direction with it; positions stay matched.
+    # The missing reference is not sent, so Gareth's portrait is now the second.
     assert calls[0]["fields"] == ["references", "references"]
-    assert calls[0]["data"]["subject_directions"] == ["Elara raises a lantern", ""]
+    sent = json.loads(calls[0]["data"]["subjects"])
+    assert [(s["name"], s["reference"]) for s in sent] == [
+        ("Elara", 0),
+        ("Ghost", None),
+        ("Gareth", 1),
+    ]
+    assert sent[2]["box"] == [100, 600, 1000, 1000]
 
 
 # --- HTTP client against the real image server ---------------------------------
@@ -199,10 +211,10 @@ def image_server(monkeypatch):
             out,
             reference_images=None,
             art_style=None,
-            subject_directions=None,
+            subjects=None,
         ):
             refs = [p.read_bytes() for p in reference_images or []]
-            calls.append({"refs": refs, "directions": subject_directions})
+            calls.append({"refs": refs, "subjects": subjects})
             out.write_bytes(_png())
             return out
 
@@ -215,7 +227,7 @@ def image_server(monkeypatch):
         yield backend, calls
 
 
-def test_directions_reach_the_server_backend(image_server, tmp_path):
+def test_subjects_reach_the_server_backend(image_server, tmp_path):
     backend, calls = image_server
     elara, gareth = tmp_path / "elara.png", tmp_path / "gareth.png"
     elara.write_bytes(_png() + b"elara")
@@ -226,16 +238,21 @@ def test_directions_reach_the_server_backend(image_server, tmp_path):
         "A battle",
         out,
         reference_images=[elara, gareth],
-        subject_directions=["Elara raises a lantern", ""],
+        subjects=[
+            SceneSubject(name="Gareth", box=[0, 500, 1000, 1000], reference=1),
+            SceneSubject(name="Elara", action="raises a lantern", reference=0),
+        ],
     )
 
     assert result == out and out.exists()
     (call,) = calls
     assert call["refs"] == [elara.read_bytes(), gareth.read_bytes()]
-    assert call["directions"] == ["Elara raises a lantern", ""]
+    gareth_subject, elara_subject = call["subjects"]
+    assert (gareth_subject.reference, gareth_subject.box) == (1, [0, 500, 1000, 1000])
+    assert (elara_subject.reference, elara_subject.action) == (0, "raises a lantern")
 
 
-def test_scene_without_directions_reaches_the_server(image_server, tmp_path):
+def test_scene_without_subjects_reaches_the_server(image_server, tmp_path):
     backend, calls = image_server
     ref = tmp_path / "ref.png"
     ref.write_bytes(_png())
@@ -244,4 +261,4 @@ def test_scene_without_directions_reaches_the_server(image_server, tmp_path):
         "A battle", tmp_path / "scene.png", reference_images=[ref]
     )
 
-    assert calls[0]["directions"] is None
+    assert calls[0]["subjects"] is None

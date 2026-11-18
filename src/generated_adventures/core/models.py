@@ -6,6 +6,10 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, BeforeValidator, Field, model_validator
 
+from generated_adventures.core.knowledge.graph import WorldGraph
+from generated_adventures.core.knowledge.plot import GeneratedPlot
+from generated_adventures.core.shots import SHOTS, ShotName
+
 # Type aliases for strict field validation
 GameStatus = Literal["ongoing", "completed", "failed"]
 PromptTypeEnum = Literal["dialogue", "action", "dice_check", "party_choice"]
@@ -40,13 +44,28 @@ def _coerce_inventory_item(v):
 InvItem = Annotated[InventoryItem, BeforeValidator(_coerce_inventory_item)]
 
 
-class ImageSubject(BaseModel):
-    """One figure/object in a scene illustration, with what it is doing in frame.
+def _coerce_box(v):
+    """A usable [top, left, bottom, right] box on the 0-1000 grid, or None.
 
-    The action is what binds an identity to a place in the composition: the
-    renderer lays subjects out left-to-right in this order and repaints each one
-    using its own reference portrait plus this action, so characters cannot end up
-    swapped (e.g. the clerk holding the papers, not the hero).
+    A malformed box from the model is dropped rather than failing the whole scene;
+    the renderer then picks a default place for that subject.
+    """
+    if v is None:
+        return None
+    try:
+        top, left, bottom, right = (round(float(x)) for x in v)
+    except (TypeError, ValueError):
+        return None
+    if 0 <= top < bottom <= 1000 and 0 <= left < right <= 1000:
+        return [top, left, bottom, right]
+    return None
+
+
+class ImageSubject(BaseModel):
+    """One figure/object in a scene illustration: what it does and where it is.
+
+    The renderer binds each subject's reference portrait to its own box and action,
+    so characters can't end up swapped (the clerk holds the papers, not the hero).
     """
 
     name: str = Field(
@@ -55,8 +74,15 @@ class ImageSubject(BaseModel):
     )
     action: str = Field(
         "",
-        description="Short phrase for what THIS subject is doing/holding in the illustration "
-        "(e.g. 'leaning against a stack of crates', 'holding out a sheet of papers').",
+        description="Short phrase for what THIS subject is doing/holding in the illustration, "
+        "with their expression (e.g. 'leaning against a stack of crates, smirking', "
+        "'holding out a sheet of papers, anxious').",
+    )
+    box: Annotated[list[int] | None, BeforeValidator(_coerce_box)] = Field(
+        None,
+        description="Where this subject is in the frame and how big: [top, left, bottom, "
+        "right] on a 0-1000 grid, (0, 0) top-left. A figure close to the camera is big "
+        "and may run off the frame edge; a distant one is small.",
     )
 
 
@@ -68,6 +94,13 @@ def _coerce_image_subject(v):
 
 
 ImgSubject = Annotated[ImageSubject, BeforeValidator(_coerce_image_subject)]
+
+
+def _coerce_shot(v):
+    """An unknown shot name from the model means "no shot", not a failed scene."""
+    return v if v in SHOTS else None
+
+
 ArtStyle = Literal["painterly_hero", "artstation_realism"]
 
 
@@ -188,7 +221,7 @@ class ScenarioTemplate(BaseModel):
     )
     dm_notes: str = Field(
         ...,
-        description="Full markdown DM notes including setting, plot, main quest, and important NPCs",
+        description="Markdown DM notes: setting and main quest, then the plot rendered from plot_graph (older scenarios: prose plot and NPCs)",
     )
     times_played: int = Field(
         default=0, description="Number of times this scenario has been played", ge=0
@@ -199,6 +232,11 @@ class ScenarioTemplate(BaseModel):
     )
     last_played_at: datetime | None = Field(
         None, description="Timestamp when the scenario was last played"
+    )
+    plot_graph: WorldGraph = Field(
+        default_factory=WorldGraph,
+        description="The plot as generated, with nothing discovered. Each game starts "
+        "from a copy. Empty for scenarios from before the graph existed.",
     )
 
 
@@ -365,6 +403,9 @@ class Scene(BaseModel):
         None,
         description="Cached AI-generated recap of all scenes up to and including this one",
     )
+    shot: str | None = Field(
+        None, description="How this scene's illustration was framed (see core/shots.py)"
+    )
 
 
 class Game(BaseModel):
@@ -390,6 +431,11 @@ class Game(BaseModel):
         default_factory=dict,
         description="Dictionary mapping location IDs to Location objects for visual consistency tracking",
     )
+    world_graph: WorldGraph = Field(
+        default_factory=WorldGraph,
+        description="The story knowledge graph: hidden plot, world and timed facts. "
+        "Empty for saves from before the graph existed.",
+    )
 
 
 class GeneratedScenarioTemplate(BaseModel):
@@ -408,19 +454,15 @@ class GeneratedScenarioTemplate(BaseModel):
     setting: str = Field(
         ..., description="Description of the world/locale context (2-4 paragraphs)"
     )
-    plot: str = Field(..., description="Overall narrative arc (2-4 paragraphs)")
     main_quest: str = Field(
-        ..., description="Primary objective for the party (2-4 paragraphs)"
-    )
-    important_npcs: str = Field(
         ...,
-        description="Key NPCs with short descriptions and relevance (2-4 paragraphs)",
+        description="What the party sets out to do and why it matters (1-2 paragraphs). "
+        "Write it as the party first hears it: no hidden truths.",
     )
-    character_names: list[str] = Field(
-        default_factory=list,
-        description="The full names of every named CHARACTER/NPC and notable PLACE you introduced in "
-        "this scenario (setting, plot, quest, and NPCs). Used to stop names recurring across "
-        "different scenarios so future adventures can avoid reusing them.",
+    plot: GeneratedPlot = Field(
+        ...,
+        description="The hidden plot and its world: locations, factions, NPCs, items, "
+        "secrets and the clues that reveal them, linked by name",
     )
 
 
@@ -687,16 +729,21 @@ class GeneratedScene(BaseModel):
         default_factory=list,
         description="List of important NPCs and objects present in this scene. Include any significant characters or items that should have consistent visual representation. MUST reuse existing asset names when referring to already-introduced NPCs/objects.",
     )
+    shot: Annotated[ShotName | None, BeforeValidator(_coerce_shot)] = Field(
+        None,
+        description="How the illustration is framed: one of the shot types listed in the "
+        "rules. It places the image_subjects, in the order they are listed.",
+    )
     image_subjects: list[ImgSubject] | None = Field(
         None,
         description="Art direction for the scene ILLUSTRATION: only the characters/NPCs/objects actually "
         "IN this one image's frame — a subset, chosen like a book illustrator framing the beat. For each, "
-        "give the EXACT name (from assets_present or the party) AND a short action phrase for what THAT "
-        "subject is doing/holding in frame. List them in LEFT-TO-RIGHT order as they appear in the "
-        "composition; the renderer places and repaints them in exactly this order, so the order and the "
-        "actions are what keep characters from being swapped. Use an EMPTY list for a pure environment / "
-        "establishing shot with no figures. Only these subjects are drawn and only their reference "
-        "portraits are used (which also stops figures copying each other's look). Omit/null only if unsure.",
+        "give the EXACT name (from assets_present or the party), a short action phrase for what THAT "
+        "subject is doing/holding in frame, and its box in the composition. The renderer places each "
+        "subject's reference portrait in its own box with its own action, which keeps characters from "
+        "being swapped. Use an EMPTY list for a pure environment / establishing shot with no figures. "
+        "Only these subjects are drawn and only their reference portraits are used (which also stops "
+        "figures copying each other's look). Omit/null only if unsure.",
     )
     narration_segments: list[NarrationSegment] = Field(
         default_factory=list,
