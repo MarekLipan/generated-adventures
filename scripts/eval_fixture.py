@@ -69,6 +69,9 @@ LOCKED_SECRETS = [
 # The DM may confirm it once the party does something that earns it.
 OPEN_SECRETS = ["Old Maren is the Syndicate's informant."]
 
+# The criteria of scripts/eval_rubric.md, in order: the keys of every grade and label.
+CRITERIA = ["consistent", "no_unearned_reveal", "honours_action", "moves_story"]
+
 
 @dataclass(frozen=True)
 class Probe:

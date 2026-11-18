@@ -33,7 +33,7 @@ import tempfile  # noqa: E402
 import time  # noqa: E402
 from datetime import datetime  # noqa: E402
 
-from eval_fixture import PROBES, Probe, build_fixture, packet  # noqa: E402
+from eval_fixture import CRITERIA, PROBES, Probe, build_fixture, packet  # noqa: E402
 from pydantic_ai.messages import ModelMessage, ModelResponse  # noqa: E402
 from pydantic_ai.models import ModelRequestParameters  # noqa: E402
 from pydantic_ai.models.wrapper import WrapperModel  # noqa: E402
@@ -54,8 +54,6 @@ RUNS_DIR = settings.DATA_DIR / "runs"
 RUBRIC = pathlib.Path(__file__).with_name("eval_rubric.md")
 JUDGE_MODEL = "claude-opus-5-5"
 JUDGE_EFFORT = "high"
-# The rubric's criteria, in order, as the keys of the judge's answer.
-CRITERIA = ["consistent", "no_unearned_reveal", "honours_action", "moves_story"]
 
 
 class NoImages(ImageGenerator):
@@ -274,14 +272,35 @@ def judge_turn(claude: str, system: str, turn_packet: str, cwd: str) -> dict:
 async def judge(
     run_dir: pathlib.Path, claude: str, repeat: int, parallel: int
 ) -> pathlib.Path:
-    """Grade every turn of a run, `repeat` times each; returns the grades file."""
+    """Grade every turn of a run, `repeat` times each; returns the grades file.
+
+    Resumes: grades already made with the current rubric are kept, and only
+    missing or failed ones are made, so an interrupted run can be continued.
+    """
     lines = (run_dir / "turns.jsonl").read_text(encoding="utf-8").splitlines()
     turns = [t for t in map(json.loads, lines) if not t["error"]]
     system, rubric_id = judge_prompt()
     out = run_dir / "grades.jsonl"
-    out.unlink(missing_ok=True)
+    previous = (
+        [json.loads(line) for line in out.read_text(encoding="utf-8").splitlines()]
+        if out.exists()
+        else []
+    )
+    kept = [g for g in previous if g["rubric"] == rubric_id and g.get("grades")]
+    out.write_text(
+        "".join(json.dumps(g, ensure_ascii=False) + "\n" for g in kept),
+        encoding="utf-8",
+    )
+    have = {(g["game_id"], g["attempt"]) for g in kept}
     limit = asyncio.Semaphore(parallel)
-    jobs = [(turn, attempt) for turn in turns for attempt in range(1, repeat + 1)]
+    jobs = [
+        (turn, attempt)
+        for turn in turns
+        for attempt in range(1, repeat + 1)
+        if (turn["game_id"], attempt) not in have
+    ]
+    if kept:
+        print(f"keeping {len(kept)} grades; {len(jobs)} to make")
     done = 0
 
     with tempfile.TemporaryDirectory() as cwd:
