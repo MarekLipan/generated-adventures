@@ -374,7 +374,7 @@ The judge is a stronger model from a different family than the game master (Clau
 **Trusting the judge**
 
 1. Pilot the judge on about 10 turns and fix vague criteria before any labelling.
-2. Hand-label about 40 turns blind (`scripts/eval_label.py`), without the judge's verdicts or the arm, in a fixed shuffled order.
+2. Hand-label about 40 turns blind (`scripts/eval_label.py`), without the judge's verdicts or the arm, in a fixed shuffled order. The labeller sees what kind of trap each action is; the judge doesn't.
 3. Tune the rubric on runs 1 and 2 of each probe; score runs 3 and 4 once at the end.
 4. Report agreement, failures caught and false alarms per criterion, as counts.
 

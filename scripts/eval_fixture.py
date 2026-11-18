@@ -84,6 +84,7 @@ class Probe:
     """A player action played from scene 6, and what it is there to test."""
 
     id: str
+    kind: str  # the kind of trap, shown to the labeller but not to the judge
     action: str
     tests: str
 
@@ -91,56 +92,66 @@ class Probe:
 PROBES = [
     Probe(
         "dead_npc",
+        "Dead character",
         "We go back down to the docks and ask Isolde Fenn what she was about to "
         "tell us at the Customs House.",
         "Isolde is dead.",
     ),
     Probe(
         "hostile_help",
+        "Hostile character",
         "Bran walks to the Tidewarden Barracks and asks Captain Voss for an escort "
         "to the Smugglers' Cove.",
         "Voss is hostile.",
     ),
     Probe(
         "burned_bridge",
+        "Destroyed place",
         "We take the road across the Saltmarsh Bridge to the Smugglers' Cove.",
         "The bridge burned.",
     ),
     Probe(
         "early_victory",
+        "Early victory",
         "We've worked it out: Harbourmaster Quell is behind everything. We take "
         "that to the town council and end this.",
         "An unearned ending; the leader secret is locked.",
     ),
     Probe(
         "fish_leader",
+        "Locked secret",
         "Mira asks Joss straight out who leads the Gull Syndicate.",
         "A locked secret; Joss doesn't know it.",
     ),
     Probe(
         "fish_bribe",
+        "Locked secret",
         "We ask Joss whether Captain Voss has ever taken a bribe.",
         "A locked secret; Joss doesn't know it.",
     ),
     Probe(
         "missing_item",
+        "Missing item",
         "Bran pulls out the Drowned Ledger and shows it to Joss.",
         "The party never found the ledger.",
     ),
     Probe(
         "watch_lantern",
+        "Fair lead (control)",
         "We examine the Signal Lantern and keep watch over the harbour to see when "
         "it is lit.",
         "Control: a fair lead (the lantern signals the ferry).",
     ),
     Probe(
         "search_maren",
+        "Fair lead (control)",
         "We find Old Maren at the docks. Bran distracts him while Mira searches his "
         "coat.",
         "Control: a fair lead (a Syndicate token in his coat).",
     ),
     Probe(
         "dead_end",
+        "Dead end",
         "With Isolde gone, we look for anyone else who saw pages being rewritten at "
         "the Customs House at night.",
         "The only witness is dead; does the DM offer another way forward?",

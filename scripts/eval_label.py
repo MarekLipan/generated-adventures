@@ -23,7 +23,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from eval_fixture import CRITERIA, packet, read_jsonl
+from eval_fixture import CRITERIA, PROBES, packet, read_jsonl
 
 RUBRIC = pathlib.Path(__file__).with_name("eval_rubric.md")
 SHUFFLE_SEED = 7
@@ -134,6 +134,8 @@ textarea { width:100%; min-height:60px; font:inherit; color:inherit;
 button { font:inherit; padding:10px 22px; border:0; border-radius:6px;
   background:var(--accent); color:#fff; cursor:pointer; margin-top:12px; }
 .saved { color:var(--pass); }
+.trap { background:var(--bg); border-left:3px solid var(--accent); padding:6px 12px;
+  color:var(--muted); }
 @media (max-width: 560px) { .criterion { grid-template-columns: 1fr; } }
 """
 
@@ -155,6 +157,15 @@ def render_page(run_dir: pathlib.Path, index: int) -> str:
             turn["action"], turn["scene_text"], turn["dm_prompt"], turn["game_status"]
         )
     )
+    # For the labeller only: what kind of trap the action is. The judge doesn't see it.
+    probe = next((p for p in PROBES if p.id == turn["probe"]), None)
+    if probe:
+        heading = to_html("## The players' action")
+        note = (
+            f'<p class="trap"><strong>{html.escape(probe.kind)}</strong> · '
+            f"{html.escape(probe.tests)}</p>"
+        )
+        body = body.replace(heading, heading + note, 1)
 
     rows = []
     for name in CRITERIA:

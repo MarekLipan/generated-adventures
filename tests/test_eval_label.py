@@ -96,3 +96,10 @@ def test_agreement_counts_caught_fails_and_false_alarms(tmp_path, capsys):
     # 2 of 4 agree; the judge caught 1 of 2 fails and raised 1 false alarm in 2 passes.
     assert consistent.split() == ["consistent", "2/4", "1/2", "1/2"]
     assert "2 disagreements" in out
+
+
+def test_page_names_the_kind_of_trap(tmp_path):
+    _write(tmp_path / "turns.jsonl", [_turn("g1", 1)])
+    page = eval_label.render_page(tmp_path, 0)
+    assert "Dead character" in page  # the probe of _turn is dead_npc
+    assert "Isolde is dead." in page
