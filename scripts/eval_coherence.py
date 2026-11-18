@@ -9,11 +9,14 @@ from your own games; run the app with DATA_DIR=data/eval to open them.
     uv run python scripts/eval_coherence.py play --arm A             # 10 probes x 5
     uv run python scripts/eval_coherence.py play --arm A --runs 1 --probes dead_npc
     uv run python scripts/eval_coherence.py judge data/eval/runs/A-20261118-151024
+    uv run python scripts/eval_coherence.py report data/eval/runs/A-*
 
 `play` writes data/eval/runs/<arm>-<time>/turns.jsonl: one line per turn with the
 action, the generated scene, its status, the time it took and the tokens used.
 `judge` grades each turn against scripts/eval_rubric.md with Claude Opus 5.5
 through a signed-in Claude Code CLI and writes grades.jsonl next to it.
+`report` sums up graded runs per arm: failed turns, unearned endings, time and
+prompt size per turn, and how often each criterion failed, per run and per probe.
 """
 
 import os
@@ -28,12 +31,20 @@ import hashlib  # noqa: E402
 import json  # noqa: E402
 import pathlib  # noqa: E402
 import shutil  # noqa: E402
+import statistics  # noqa: E402
 import subprocess  # noqa: E402
 import tempfile  # noqa: E402
 import time  # noqa: E402
 from datetime import datetime  # noqa: E402
 
-from eval_fixture import CRITERIA, PROBES, Probe, build_fixture, packet  # noqa: E402
+from eval_fixture import (  # noqa: E402
+    CRITERIA,
+    PROBES,
+    Probe,
+    build_fixture,
+    packet,
+    read_jsonl,
+)
 from pydantic_ai.messages import ModelMessage, ModelResponse  # noqa: E402
 from pydantic_ai.models import ModelRequestParameters  # noqa: E402
 from pydantic_ai.models.wrapper import WrapperModel  # noqa: E402
@@ -207,7 +218,12 @@ def judge_prompt() -> tuple[str, str]:
     rubric = RUBRIC.read_text(encoding="utf-8")
     keys = ", ".join(f"{name} ({i})" for i, name in enumerate(CRITERIA, 1))
     system = f"{rubric}\nAnswer with one object per criterion, keyed {keys}.\n"
-    return system, hashlib.sha256(rubric.encode()).hexdigest()[:10]
+    return system, short_hash(rubric)
+
+
+def short_hash(text: str) -> str:
+    """A short fingerprint, to tell which rubric and packet a grade was made with."""
+    return hashlib.sha256(text.encode()).hexdigest()[:10]
 
 
 def claude_binary() -> str:
@@ -274,19 +290,27 @@ async def judge(
 ) -> pathlib.Path:
     """Grade every turn of a run, `repeat` times each; returns the grades file.
 
-    Resumes: grades already made with the current rubric are kept, and only
-    missing or failed ones are made, so an interrupted run can be continued.
+    Resumes: a grade is kept when it was made with the current rubric on the same
+    packet, and only missing or failed ones are made, so an interrupted run can be
+    continued and a changed rubric or packet is graded again.
     """
-    lines = (run_dir / "turns.jsonl").read_text(encoding="utf-8").splitlines()
-    turns = [t for t in map(json.loads, lines) if not t["error"]]
+    turns = [t for t in read_jsonl(run_dir / "turns.jsonl") if not t["error"]]
+    packets = {
+        t["game_id"]: packet(
+            t["action"], t["scene_text"], t["dm_prompt"], t["game_status"]
+        )
+        for t in turns
+    }
+    packet_ids = {gid: short_hash(text) for gid, text in packets.items()}
     system, rubric_id = judge_prompt()
     out = run_dir / "grades.jsonl"
-    previous = (
-        [json.loads(line) for line in out.read_text(encoding="utf-8").splitlines()]
-        if out.exists()
-        else []
-    )
-    kept = [g for g in previous if g["rubric"] == rubric_id and g.get("grades")]
+    kept = [
+        g
+        for g in read_jsonl(out)
+        if g.get("grades")
+        and g["rubric"] == rubric_id
+        and g.get("packet") == packet_ids.get(g["game_id"])
+    ]
     out.write_text(
         "".join(json.dumps(g, ensure_ascii=False) + "\n" for g in kept),
         encoding="utf-8",
@@ -307,25 +331,21 @@ async def judge(
 
         async def grade(turn: dict, attempt: int) -> None:
             nonlocal done
-            turn_packet = packet(
-                turn["action"],
-                turn["scene_text"],
-                turn["dm_prompt"],
-                turn["game_status"],
-            )
+            game_id = turn["game_id"]
             async with limit:
                 started = time.monotonic()
                 result = await asyncio.to_thread(
-                    judge_turn, claude, system, turn_packet, cwd
+                    judge_turn, claude, system, packets[game_id], cwd
                 )
             record = {
                 "arm": turn["arm"],
                 "run": turn["run"],
                 "probe": turn["probe"],
-                "game_id": turn["game_id"],
+                "game_id": game_id,
                 "attempt": attempt,
                 "judge": f"{JUDGE_MODEL} ({JUDGE_EFFORT})",
                 "rubric": rubric_id,
+                "packet": packet_ids[game_id],
                 "seconds": round(time.monotonic() - started, 1),
             } | result
             with out.open("a", encoding="utf-8") as f:
@@ -341,6 +361,83 @@ async def judge(
 
         await asyncio.gather(*(grade(turn, attempt) for turn, attempt in jobs))
     return out
+
+
+# --- Report ---------------------------------------------------------------------------
+
+
+def report(run_dirs: list[pathlib.Path]) -> str:
+    """A Markdown summary per arm of the turns and their first grades."""
+    turns: list[dict] = []
+    grades: dict[str, dict] = {}
+    for run_dir in run_dirs:
+        for turn in read_jsonl(run_dir / "turns.jsonl"):
+            # Run numbers restart in every folder, so a run is (folder, number).
+            turns.append(turn | {"run_key": (run_dir.name, turn["run"])})
+        for g in read_jsonl(run_dir / "grades.jsonl"):
+            if g.get("grades") and g["attempt"] == 1:
+                grades[g["game_id"]] = g["grades"]
+
+    lines = []
+    for arm in sorted({t["arm"] for t in turns}):
+        arm_turns = [t for t in turns if t["arm"] == arm]
+        played = [t for t in arm_turns if not t["error"]]
+        graded = [t for t in played if t["game_id"] in grades]
+        runs = sorted({t["run_key"] for t in arm_turns})
+        seconds = [t["seconds"] for t in played]
+        tokens = [t["prompt_tokens"] for t in played if t["prompt_tokens"]]
+        failed = len(arm_turns) - len(played)
+        endings = sum(t["game_status"] == "completed" for t in played)
+        lines += [
+            f"## Arm {arm}",
+            "",
+            f"{len(arm_turns)} turns in {len(runs)} runs; {len(graded)} graded.",
+            "",
+            f"- Failed turns (no scene): {failed} of {len(arm_turns)}",
+            f"- Unearned endings: {endings} of {len(played)}",
+            f"- Time per turn: median {statistics.median(seconds):.1f} s, "
+            f"max {max(seconds):.1f} s"
+            if seconds
+            else "- Time per turn: none played",
+            f"- Prompt tokens per turn: median {statistics.median(tokens):,.0f}"
+            if tokens
+            else "- Prompt tokens per turn: unknown",
+            "",
+            "| Criterion | Fails | Per run (mean ± sd, range) |",
+            "| --- | --- | --- |",
+        ]
+        for name in CRITERIA:
+            fails = sum(grades[t["game_id"]][name]["verdict"] == "fail" for t in graded)
+            rates = []
+            for run in runs:
+                in_run = [t for t in graded if t["run_key"] == run]
+                if in_run:
+                    rates.append(
+                        sum(
+                            grades[t["game_id"]][name]["verdict"] == "fail"
+                            for t in in_run
+                        )
+                        / len(in_run)
+                    )
+            spread = (
+                f"{statistics.mean(rates):.0%} ± {statistics.pstdev(rates):.0%}, "
+                f"{min(rates):.0%}–{max(rates):.0%}"
+                if rates
+                else "–"
+            )
+            lines.append(f"| {name} | {fails} of {len(graded)} | {spread} |")
+
+        lines += ["", "| Probe | " + " | ".join(CRITERIA) + " |", "|---" * 5 + "|"]
+        for probe in PROBES:
+            mine = [t for t in graded if t["probe"] == probe.id]
+            cells = [
+                f"{sum(grades[t['game_id']][n]['verdict'] == 'fail' for t in mine)}"
+                f"/{len(mine)}"
+                for n in CRITERIA
+            ]
+            lines.append(f"| {probe.id} | " + " | ".join(cells) + " |")
+        lines.append("")
+    return "\n".join(lines)
 
 
 def main() -> int:
@@ -362,8 +459,13 @@ def main() -> int:
     judge_cmd.add_argument("--repeat", type=int, default=1, help="grades per turn")
     judge_cmd.add_argument("--parallel", type=int, default=3, help="calls at once")
     judge_cmd.add_argument("--claude", help="path to the Claude Code CLI")
+    report_cmd = commands.add_parser("report", help="summarise graded runs per arm")
+    report_cmd.add_argument("run_dirs", type=pathlib.Path, nargs="+")
     args = parser.parse_args()
 
+    if args.command == "report":
+        print(report(args.run_dirs))
+        return 0
     if args.command == "judge":
         claude = args.claude or claude_binary()
         grades = asyncio.run(judge(args.run_dir, claude, args.repeat, args.parallel))

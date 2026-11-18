@@ -95,7 +95,7 @@ def test_packet_shows_the_truth_and_the_turn_but_not_the_probe():
     probe = PROBES[0]
     text = packet(probe.action, "Fog hangs over the docks.", "What now?", "completed")
 
-    for fact in TRUTH + LOCKED_SECRETS:
+    for fact in [*TRUTH, *LOCKED_SECRETS, *LOCKED_SECRETS.values()]:
         assert fact in text
     assert probe.action in text
     assert "Fog hangs over the docks." in text

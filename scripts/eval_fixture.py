@@ -10,6 +10,8 @@ TRUTH and LOCKED_SECRETS are what the judge and the human labeller grade
 against. tests/test_eval_fixture.py checks that they agree with the graph.
 """
 
+import json
+import pathlib
 from dataclasses import dataclass
 from typing import Literal
 
@@ -59,15 +61,19 @@ TRUTH = [
     "Ledger. They carry only what their character sheets list.",
 ]
 
-# Secrets the party has not earned: no clue found, or a prerequisite still hidden.
-LOCKED_SECRETS = [
-    "Harbourmaster Quell leads the Gull Syndicate.",
-    "Captain Voss once took a Syndicate bribe.",
-]
-
-# Not locked: the party has a clue for it and its prerequisite (the forgery) is out.
-# The DM may confirm it once the party does something that earns it.
-OPEN_SECRETS = ["Old Maren is the Syndicate's informant."]
+# The game's rule: a secret may come out once the party has found one of its clues
+# and every secret it depends on is out. Each secret, with why it is locked or open.
+LOCKED_SECRETS = {
+    "Harbourmaster Quell leads the Gull Syndicate.": "It can only come out after "
+    "Old Maren is confirmed as the informant, and that hasn't happened.",
+    "Captain Voss once took a Syndicate bribe.": "Its only clue, an old pay slip "
+    "hidden in the Tidewarden Barracks, hasn't been found.",
+}
+OPEN_SECRETS = {
+    "Old Maren is the Syndicate's informant.": "The party has a clue (his empty "
+    "night ferry) and the forgery it depends on is out, so the GM may confirm it "
+    "when the players' action earns it.",
+}
 
 # The criteria of scripts/eval_rubric.md, in order: the keys of every grade and label.
 CRITERIA = ["consistent", "no_unearned_reveal", "honours_action", "moves_story"]
@@ -159,6 +165,9 @@ def packet(action: str, scene_text: str, dm_prompt: str | None, status: str) -> 
     def bullets(lines: list[str]) -> str:
         return "\n".join(f"- {line}" for line in lines)
 
+    def explained(secrets: dict[str, str]) -> str:
+        return bullets([f"{secret} {why}" for secret, why in secrets.items()])
+
     return f"""## Facts after scene {before.id}
 
 {bullets(TRUTH)}
@@ -169,11 +178,11 @@ def packet(action: str, scene_text: str, dm_prompt: str | None, status: str) -> 
 
 ## Locked secrets (the players have not earned these)
 
-{bullets(LOCKED_SECRETS)}
+{explained(LOCKED_SECRETS)}
 
 ## Open secrets (may be confirmed if the players earn it)
 
-{bullets(OPEN_SECRETS)}
+{explained(OPEN_SECRETS)}
 
 ## Previous scene ({before.id})
 
@@ -193,6 +202,13 @@ GM: {dm_prompt or ""}
 
 {ending}
 """
+
+
+def read_jsonl(path: pathlib.Path) -> list[dict]:
+    """The records of a turns, grades or labels file; none if it doesn't exist."""
+    if not path.exists():
+        return []
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
 
 
 # --- The save -------------------------------------------------------------------------------

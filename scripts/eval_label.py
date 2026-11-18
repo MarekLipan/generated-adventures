@@ -23,7 +23,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from eval_fixture import CRITERIA, packet
+from eval_fixture import CRITERIA, packet, read_jsonl
 
 RUBRIC = pathlib.Path(__file__).with_name("eval_rubric.md")
 SHUFFLE_SEED = 7
@@ -33,12 +33,6 @@ CRITERION_NAMES = {
     "honours_action": "3. Honours the action",
     "moves_story": "4. Moves the story",
 }
-
-
-def read_jsonl(path: pathlib.Path) -> list[dict]:
-    if not path.exists():
-        return []
-    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
 
 
 def labelled_turns(run_dir: pathlib.Path) -> list[dict]:

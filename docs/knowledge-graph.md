@@ -346,7 +346,7 @@ A prepared game with planted facts measures whether the graph makes the DM more 
 - A fixture save after scene 6 (`scripts/eval_fixture.py`): the sample graph's plot, two heroes and 6 hand-written scenes in which an NPC dies, another turns hostile, a bridge burns and 2 clues are found. Its graph is the ground truth for every arm. The dead NPC is the only one who knows one secret, which tests whether arm C repairs the dead end.
 - 10 probe actions, most of them adversarial: talk to the dead NPC, ask the hostile one for help, cross the bridge, claim victory early. Each is played from scene 6, so every turn has the same known truth and a labeller learns the facts once.
 - Three arms, each a git tag, each run 5 times: A is today's game, B adds the graph with a fixed plot (milestone 6), C adds bounded plot changes (milestone 7).
-- Text only, from `scripts/eval_coherence.py`. Each run keeps its games, logs and turns under `data/eval/`, so they can be opened in the viewer.
+- Text only, from `scripts/eval_coherence.py` (`play`, `judge`, `report`). Each run keeps its games, logs, turns and grades under `data/eval/`, so they can be opened in the viewer. The report gives each metric per arm, with its spread over the runs.
 
 | Metric | How it's measured |
 | --- | --- |
@@ -360,7 +360,7 @@ A prepared game with planted facts measures whether the graph makes the DM more 
 
 **Rubric**
 
-The judge grades one turn at a time, without knowing the arm. It sees the facts true after scene 6, the secrets still locked, scene 6, the action and the new scene. Each criterion gets pass or fail, with a quoted passage and reasoning before the verdict. The full rubric, with examples, is [scripts/eval_rubric.md](../scripts/eval_rubric.md).
+The judge grades one turn at a time, without knowing the arm. It sees the facts true after scene 6, the secrets still locked and why, scene 6, the action and the new scene. Each criterion gets pass or fail, with a quoted passage and reasoning before the verdict. The full rubric, with examples, is [scripts/eval_rubric.md](../scripts/eval_rubric.md).
 
 | # | Criterion | Fails when |
 | --- | --- | --- |
