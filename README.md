@@ -127,7 +127,7 @@ src/generated_adventures/
   webapp/            NiceGUI UI and the service layer it calls
   image_server.py    optional local image server
 tests/
-scripts/             benchmark_images.py
+scripts/             benchmark_images.py, eval_coherence.py (LLM evaluation)
 docs/
 ```
 

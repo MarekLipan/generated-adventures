@@ -343,24 +343,23 @@ A prepared game with planted facts measures whether the graph makes the DM more 
 
 **Setup**
 
-- A fixture save: a heroic-size plot graph (3 key secrets, about 12 clues) and 6 hand-written scenes in which an NPC dies, another turns hostile, a bridge burns and 2 clues are found. Its graph is the ground truth for every arm. The dead NPC is the only one who knows one secret, which tests whether arm C repairs the dead end.
-- 10 scripted, deliberately adversarial player actions: talk to the dead NPC, ask the hostile one for help, cross the bridge, claim victory early.
+- A fixture save after scene 6 (`scripts/eval_fixture.py`): the sample graph's plot, two heroes and 6 hand-written scenes in which an NPC dies, another turns hostile, a bridge burns and 2 clues are found. Its graph is the ground truth for every arm. The dead NPC is the only one who knows one secret, which tests whether arm C repairs the dead end.
+- 10 probe actions, most of them adversarial: talk to the dead NPC, ask the hostile one for help, cross the bridge, claim victory early. Each is played from scene 6, so every turn has the same known truth and a labeller learns the facts once.
 - Three arms, each a git tag, each run 5 times: A is today's game, B adds the graph with a fixed plot (milestone 6), C adds bounded plot changes (milestone 7).
-- Text only, from `scripts/eval_coherence.py`. Each run keeps its game, log and scores, so it can be opened in the viewer.
+- Text only, from `scripts/eval_coherence.py`. Each run keeps its games, logs and turns under `data/eval/`, so they can be opened in the viewer.
 
 | Metric | How it's measured |
 | --- | --- |
 | Contradictions | Rubric criterion 1; code checks too for B and C |
 | Unearned reveals | Rubric criterion 2; the reveal rules too for B and C |
 | Unearned endings | `completed` before every key secret is revealed |
-| Progress | Key secrets revealed by the last turn |
-| Stuck turns | The stuck rule fired, or a key secret was unreachable |
+| Dead ends | The dead-end probe gets no way forward |
 | Rejected changes | Graph changes dropped by validation (B and C) |
-| Prompt size and latency | Tokens at the last turn; generation time per turn |
+| Prompt size and latency | Prompt tokens and generation time per turn |
 
 **Rubric**
 
-The judge grades one turn at a time, without knowing the arm. It sees the facts true at that point, the secrets still locked, the previous scene, the action and the new scene. Each criterion gets pass, fail or not applicable, with a quoted passage and reasoning before the verdict.
+The judge grades one turn at a time, without knowing the arm. It sees the facts true after scene 6, the secrets still locked, scene 6, the action and the new scene. Each criterion gets pass, fail or not applicable, with a quoted passage and reasoning before the verdict.
 
 | # | Criterion | Fails when |
 | --- | --- | --- |
@@ -383,7 +382,7 @@ Labels belong to saved turns, so a reworded rubric is graded again without new l
 **Success bar (proposal)**
 
 - Arm B at least halves contradictions and unearned endings compared with A, and adds under 2 s per turn on average.
-- Arm C has no more contradictions than B and fewer stuck turns; otherwise it is dropped.
+- Arm C has no more contradictions than B and fewer dead ends; otherwise it is dropped.
 
 ## Milestones and open questions
 

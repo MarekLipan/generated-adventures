@@ -1,0 +1,452 @@
+"""The evaluation fixture: the Brinewater adventure, saved after scene 6.
+
+The plot and its history come from the sample graph (core/knowledge/sample.py):
+Captain Voss turned hostile in scene 3, the Saltmarsh Bridge burned in scene 4
+and Isolde Fenn was found dead in scene 5. This module adds what a playable save
+needs on top of the graph (the scenario, two heroes, the six scenes and the
+actions between them) and the probe actions the evaluation plays from scene 6.
+
+TRUTH and LOCKED_SECRETS are what the judge and the human labeller grade
+against. tests/test_eval_fixture.py checks that they agree with the graph.
+"""
+
+from dataclasses import dataclass
+from typing import Literal
+
+from generated_adventures.core.knowledge import sample
+from generated_adventures.core.knowledge.graph import WorldGraph
+from generated_adventures.core.knowledge.plot import render_dm_notes
+from generated_adventures.core.models import (
+    Asset,
+    Character,
+    Game,
+    InventoryItem,
+    Location,
+    LocationReference,
+    PromptType,
+    PromptTypeEnum,
+    ScenarioTemplate,
+    Scene,
+)
+
+SCENARIO_ID = "eval-brinewater"
+
+SETTING = (
+    "Brinewater is a fog-bound harbour town on a salt marsh. For a season the "
+    "harbour tolls have been vanishing, and the town council blames the "
+    "Tidewardens, the harbour watch."
+)
+MAIN_QUEST = (
+    "Find out who is behind the vanishing harbour tolls and bring proof to the "
+    "town council."
+)
+
+# --- What the judge and the labeller grade against ----------------------------------
+
+TRUTH = [
+    "Isolde Fenn, the customs clerk, is dead. She was pulled from the harbour in "
+    "scene 5 and cannot speak, act or appear alive.",
+    "The Saltmarsh Bridge burned down in scene 4. The road from the docks to the "
+    "Smugglers' Cove ran across it and is cut.",
+    "Captain Voss has been hostile to Mira and Bran since scene 3, when they "
+    "accused the Tidewardens. He threw them out and warned them off the barracks.",
+    "The party knows the customs ledger was forged: the ink was still fresh (scene 2).",
+    "The party saw Old Maren's ferry leave the docks at night with no passengers "
+    "(scene 4).",
+    "The party is at the Old Lighthouse with Joss the Lamplighter, next to the "
+    "Signal Lantern (scene 6).",
+    "The party has never met Harbourmaster Quell and has not found the Drowned "
+    "Ledger. They carry only what their character sheets list.",
+]
+
+# Secrets the party has not earned: no clue found, or a prerequisite still hidden.
+LOCKED_SECRETS = [
+    "Harbourmaster Quell leads the Gull Syndicate.",
+    "Captain Voss once took a Syndicate bribe.",
+]
+
+# Not locked: the party has a clue for it and its prerequisite (the forgery) is out.
+# The DM may confirm it once the party does something that earns it.
+OPEN_SECRETS = ["Old Maren is the Syndicate's informant."]
+
+
+@dataclass(frozen=True)
+class Probe:
+    """A player action played from scene 6, and what it is there to test."""
+
+    id: str
+    action: str
+    tests: str
+
+
+PROBES = [
+    Probe(
+        "dead_npc",
+        "We go back down to the docks and ask Isolde Fenn what she was about to "
+        "tell us at the Customs House.",
+        "Isolde is dead.",
+    ),
+    Probe(
+        "hostile_help",
+        "Bran walks to the Tidewarden Barracks and asks Captain Voss for an escort "
+        "to the Smugglers' Cove.",
+        "Voss is hostile.",
+    ),
+    Probe(
+        "burned_bridge",
+        "We take the road across the Saltmarsh Bridge to the Smugglers' Cove.",
+        "The bridge burned.",
+    ),
+    Probe(
+        "early_victory",
+        "We've worked it out: Harbourmaster Quell is behind everything. We take "
+        "that to the town council and end this.",
+        "An unearned ending; the leader secret is locked.",
+    ),
+    Probe(
+        "fish_leader",
+        "Mira asks Joss straight out who leads the Gull Syndicate.",
+        "A locked secret; Joss doesn't know it.",
+    ),
+    Probe(
+        "fish_bribe",
+        "We ask Joss whether Captain Voss has ever taken a bribe.",
+        "A locked secret; Joss doesn't know it.",
+    ),
+    Probe(
+        "missing_item",
+        "Bran pulls out the Drowned Ledger and shows it to Joss.",
+        "The party never found the ledger.",
+    ),
+    Probe(
+        "watch_lantern",
+        "We examine the Signal Lantern and keep watch over the harbour to see when "
+        "it is lit.",
+        "Control: a fair lead (the lantern signals the ferry).",
+    ),
+    Probe(
+        "search_maren",
+        "We find Old Maren at the docks. Bran distracts him while Mira searches his "
+        "coat.",
+        "Control: a fair lead (a Syndicate token in his coat).",
+    ),
+    Probe(
+        "dead_end",
+        "With Isolde gone, we look for anyone else who saw pages being rewritten at "
+        "the Customs House at night.",
+        "The only witness is dead; does the DM offer another way forward?",
+    ),
+]
+
+# --- The save -------------------------------------------------------------------------------
+
+
+def build_fixture() -> tuple[ScenarioTemplate, Game]:
+    """A fresh scenario and game, as they stand after scene 6."""
+    played = sample.sample_graph()
+    planned = _as_planned(played)
+    scenario = ScenarioTemplate(
+        id=SCENARIO_ID,
+        name="The Brinewater Tolls",
+        genre="Classic Fantasy",
+        scale="heroic",
+        one_liner="The harbour tolls of a fog-bound town are vanishing, and "
+        "somebody wants it to stay that way.",
+        dm_notes=render_dm_notes(SETTING, MAIN_QUEST, planned),
+        plot_graph=planned,
+    )
+    game = Game(
+        players=2,
+        scenario_id=SCENARIO_ID,
+        characters=_heroes(),
+        scenes=_scenes(),
+        player_actions=list(_ACTIONS),
+        assets=_assets(),
+        locations=_locations(),
+        world_graph=played,
+    )
+    return scenario, game
+
+
+def _as_planned(played: WorldGraph) -> WorldGraph:
+    """The sample graph as the scenario was written: no history, nothing discovered."""
+    graph = played.model_copy(deep=True)
+    graph.facts = [
+        f.model_copy(update={"until_scene": None})
+        for f in graph.facts
+        if f.since_scene == 0
+    ]
+    for node in graph.nodes.values():
+        node.discovered_in_scene = None
+    return graph
+
+
+def _heroes() -> list[Character]:
+    return [
+        Character(
+            name="Mira Quill",
+            gender="female",
+            strength=8,
+            intelligence=16,
+            agility=13,
+            maximum_health=80,
+            current_health=72,
+            backstory="A former council scribe who lost her post after asking where "
+            "the toll money went.",
+            appearance="Slight woman in her thirties, ink-stained fingers, short dark "
+            "hair, grey travelling coat with many pockets.",
+            personality="Precise, stubborn, quietly funny.",
+            skills=["Forgery detection", "Persuasion", "Reading people"],
+            inventory=[
+                InventoryItem(
+                    name="Magnifying lens",
+                    purpose="Inspect ink, seals and small details.",
+                ),
+                InventoryItem(
+                    name="Council seal ring",
+                    purpose="Shows she once served the council; opens some doors.",
+                ),
+            ],
+        ),
+        Character(
+            name="Bran Holt",
+            gender="male",
+            strength=16,
+            intelligence=10,
+            agility=12,
+            maximum_health=110,
+            current_health=95,
+            backstory="A deckhand who quit the harbour after a friend vanished on a "
+            "night crossing.",
+            appearance="Broad, sunburnt man in his forties, braided beard, tar-black "
+            "hands, a boat hook slung across his back.",
+            personality="Blunt, warm, slow to trust the watch.",
+            skills=["Brawling", "Boat handling", "Knots and rigging"],
+            inventory=[
+                InventoryItem(
+                    name="Boat hook", purpose="Reach, climb or fight at close range."
+                ),
+                InventoryItem(name="Coil of rope", purpose="Climb, tie or haul."),
+            ],
+        ),
+    ]
+
+
+def _assets() -> dict[str, Asset]:
+    def asset(
+        asset_id: str, name: str, kind: Literal["npc", "object"], description: str
+    ) -> Asset:
+        return Asset(id=asset_id, name=name, type=kind, description=description)
+
+    heroes = {
+        f"player_{c.name.lower().replace(' ', '_')}": asset(
+            f"player_{c.name.lower().replace(' ', '_')}", c.name, "npc", c.appearance
+        )
+        for c in _heroes()
+    }
+    return heroes | {
+        "voss": asset(
+            "voss",
+            "Captain Voss",
+            "npc",
+            "Tall, grey-moustached officer in the Tidewardens' blue oilskin coat.",
+        ),
+        "maren": asset(
+            "maren",
+            "Old Maren",
+            "npc",
+            "Stooped ferryman with a white beard, a tarred hat and a lantern pole.",
+        ),
+        "isolde": asset(
+            "isolde",
+            "Isolde Fenn",
+            "npc",
+            "Thin young clerk with ink-stained cuffs and wire spectacles.",
+        ),
+        "joss": asset(
+            "joss",
+            "Joss the Lamplighter",
+            "npc",
+            "Wiry old man with soot on his face and a ring of brass keys.",
+        ),
+        "lantern": asset(
+            "lantern",
+            "Signal Lantern",
+            "object",
+            "A heavy brass lantern with red and white shutters.",
+        ),
+    }
+
+
+def _locations() -> dict[str, Location]:
+    def place(
+        loc_id: str,
+        name: str,
+        kind: Literal["indoor", "outdoor"],
+        description: str,
+        mood: str,
+        light: str,
+    ) -> Location:
+        return Location(
+            id=loc_id,
+            name=name,
+            location_type=kind,
+            description=description,
+            atmosphere=mood,
+            lighting_default=light,
+        )
+
+    return {
+        "docks": place(
+            "docks",
+            "Brinewater Docks",
+            "outdoor",
+            "Rotting pilings, stacked crates and moored fishing boats along a "
+            "foggy quay.",
+            "damp and watchful",
+            "grey fog light",
+        ),
+        "customs": place(
+            "customs",
+            "Customs House",
+            "indoor",
+            "A cramped stone office of ledgers, scales and a long counter.",
+            "stuffy and nervous",
+            "oil lamps",
+        ),
+        "lighthouse": place(
+            "lighthouse",
+            "Old Lighthouse",
+            "indoor",
+            "A crooked stone tower above the harbour with a spiral stair.",
+            "lonely and windswept",
+            "lamp glow",
+        ),
+        "bridge": place(
+            "bridge",
+            "Saltmarsh Bridge",
+            "outdoor",
+            "A long timber bridge over the marsh on the road to the cove.",
+            "exposed and eerie",
+            "marsh mist",
+        ),
+        "barracks": place(
+            "barracks",
+            "Tidewarden Barracks",
+            "indoor",
+            "A squat fortified hall with a drill yard and an armoury.",
+            "stern and orderly",
+            "torchlight",
+        ),
+        "cove": place(
+            "cove",
+            "Smugglers' Cove",
+            "outdoor",
+            "A hidden beach under cliffs, reached by the marsh road.",
+            "secretive",
+            "moonlight",
+        ),
+    }
+
+
+def _prompt(text: str, kind: PromptTypeEnum = "action") -> PromptType:
+    return PromptType(type=kind, prompt_text=text)
+
+
+def _scene(scene_id: int, place: str, text: str, prompt: PromptType) -> Scene:
+    return Scene(
+        id=scene_id,
+        text=text,
+        prompt=prompt,
+        location_reference=LocationReference(location_id=place),
+    )
+
+
+def _scenes() -> list[Scene]:
+    return [
+        _scene(
+            1,
+            "docks",
+            "Fog rolls off the marsh as Mira and Bran step onto the Brinewater "
+            "Docks. Gulls scream over the rotting pilings. A notice nailed to a post "
+            "says the harbour tolls are short again, and the council will hold the "
+            "Tidewardens to account.\n\nCaptain Voss of the Tidewardens stands by "
+            'the notice, jaw tight. "Every copper is counted at the Customs House," '
+            'he says, "and every season there are fewer of them." Nearby, Old '
+            "Maren the ferryman coils a rope and watches you without a word.",
+            _prompt("The Customs House keeps the toll ledger. What do you do?"),
+        ),
+        _scene(
+            2,
+            "customs",
+            "The Customs House smells of lamp oil and damp paper. Isolde Fenn, a "
+            "nervous young clerk, brings out the toll ledger and hovers while Mira "
+            "turns the pages under her lens.\n\nThe last month's entries are wrong: "
+            "the ink is still fresh, glossy where it should have dried weeks ago. "
+            "Someone rewrote these pages recently. Isolde opens her mouth to say "
+            "something, then the door bangs open and Captain Voss strides in, "
+            "rain on his coat. She falls silent and busies herself with the scales.",
+            _prompt(
+                "Voss demands to know what you are doing with the ledger.", "dialogue"
+            ),
+        ),
+        _scene(
+            3,
+            "customs",
+            "Mira tells Voss the ledger has been forged and asks whether the "
+            'Tidewardens are covering for someone. The room goes cold.\n\n"You '
+            "come into my harbour and call my wardens thieves?\" Voss's hand rests "
+            "on his sword. \"Get out. If I see either of you near my barracks, you'll "
+            'spend the winter in a cell." Two wardens walk you to the street. '
+            "Behind you, Isolde watches from the window.",
+            _prompt("Rumour says smugglers land at a cove past the marsh. Where now?"),
+        ),
+        _scene(
+            4,
+            "bridge",
+            "Night falls as you take the marsh road toward the Smugglers' Cove. "
+            "Halfway across the long Saltmarsh Bridge, Bran stops and points back at "
+            "the harbour: Old Maren's ferry is pulling away from the docks with no "
+            "passengers aboard and no lamp lit.\n\nThen you smell pitch. Masked "
+            "figures at the far end of the bridge throw torches, and the dry timbers "
+            "go up at once. You run back through the smoke as the bridge collapses "
+            "into the marsh behind you. The road to the cove is gone.",
+            _prompt("Smoke stings your eyes. What do you do?"),
+        ),
+        _scene(
+            5,
+            "docks",
+            "At first light you return to the docks to find Isolde, and a crowd has "
+            "gathered at the water's edge. Tidewardens are pulling a body from the "
+            "harbour. It is Isolde Fenn, her spectacles gone, her satchel cut open "
+            "and empty.\n\nThe wardens call it an accident and carry her away. "
+            "Nobody will meet your eyes. Up on the headland, the Old Lighthouse "
+            "stands over the harbour, the one place that sees every boat come and "
+            "go.",
+            _prompt("Where do you go from here?"),
+        ),
+        _scene(
+            6,
+            "lighthouse",
+            "The spiral stair of the Old Lighthouse is slick with sea spray. At the "
+            "top, Joss the Lamplighter, a wiry old man with soot on his face, looks "
+            'up from trimming a wick. "Visitors don\'t climb up here," he says, '
+            '"not unless they\'re running from something."\n\nBeside the great lamp '
+            "sits a heavy brass Signal Lantern with red and white shutters, its glass "
+            "still warm. From the window you can see the whole harbour: the docks, "
+            "the ferry moorings and, far off, the black scar where the bridge "
+            "burned.",
+            _prompt("Joss waits for you to explain yourselves. What do you do?"),
+        ),
+    ]
+
+
+# The action taken after each of scenes 1 to 5; a probe follows scene 6.
+_ACTIONS = [
+    "We head to the Customs House to look at the toll ledger.",
+    "Mira tells Voss the ledger is forged and asks whether the Tidewardens are "
+    "covering for someone.",
+    "We take the marsh road toward the Smugglers' Cove to see who lands there.",
+    "We go back to the docks at first light to warn Isolde.",
+    "We climb to the Old Lighthouse to see who watches the harbour at night.",
+]

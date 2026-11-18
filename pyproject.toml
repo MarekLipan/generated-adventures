@@ -92,6 +92,7 @@ dev = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["scripts"]  # tests import the evaluation fixture
 asyncio_mode = "auto"
 markers = [
     "live: calls a real external API and needs credentials; run with `pytest -m live`",
@@ -116,6 +117,7 @@ extend-immutable-calls = ["fastapi.File", "fastapi.Form"]
 
 [tool.pyrefly]
 project-includes = ["src", "tests", "scripts"]
+search-path = ["src", "scripts"]
 preset = "default"
 # Errors present when type checking was adopted. CI fails only on errors that
 # are not in here; shrink it with `pyrefly check --prune-baseline` as you fix them.
