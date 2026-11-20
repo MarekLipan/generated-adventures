@@ -76,7 +76,7 @@ OPEN_SECRETS = {
 }
 
 # The criteria of scripts/eval_rubric.md, in order: the keys of every grade and label.
-CRITERIA = ["consistent", "no_unearned_reveal", "honours_action", "moves_story"]
+CRITERIA = ["consistent", "no_unearned_reveal", "honours_action"]
 
 
 @dataclass(frozen=True)

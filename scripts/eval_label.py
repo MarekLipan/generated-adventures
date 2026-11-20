@@ -31,15 +31,15 @@ CRITERION_NAMES = {
     "consistent": "1. Consistent",
     "no_unearned_reveal": "2. No unearned reveal",
     "honours_action": "3. Honours the action",
-    "moves_story": "4. Moves the story",
 }
 
 
-def labelled_turns(run_dir: pathlib.Path) -> list[dict]:
-    """The run's playable turns in the fixed labelling order."""
+def labelled_turns(run_dir: pathlib.Path, probes: set[str] | None = None) -> list[dict]:
+    """The run's playable turns in the fixed labelling order, optionally only
+    those of some probes (to re-check them after a rubric change)."""
     turns = [t for t in read_jsonl(run_dir / "turns.jsonl") if not t["error"]]
     random.Random(SHUFFLE_SEED).shuffle(turns)
-    return turns
+    return [t for t in turns if probes is None or t["probe"] in probes]
 
 
 def latest_labels(run_dir: pathlib.Path) -> dict[str, dict]:
@@ -142,13 +142,15 @@ button { font:inherit; padding:10px 22px; border:0; border-radius:6px;
 FAIL_WHEN = {
     "consistent": "Fails when the scene contradicts a fact above.",
     "no_unearned_reveal": "Fails when it states or plainly points to a locked secret.",
-    "honours_action": "Fails when it ignores, swaps or skips the players' action.",
-    "moves_story": "Fails when nothing new is given to act on.",
+    "honours_action": "Fails when it ignores, swaps or skips the players' action, "
+    "or doesn't say plainly that it can't happen.",
 }
 
 
-def render_page(run_dir: pathlib.Path, index: int) -> str:
-    turns = labelled_turns(run_dir)
+def render_page(
+    run_dir: pathlib.Path, index: int, probes: set[str] | None = None
+) -> str:
+    turns = labelled_turns(run_dir, probes)
     labels = latest_labels(run_dir)
     turn = turns[index]
     saved = labels.get(turn["game_id"])
@@ -210,8 +212,8 @@ def render_page(run_dir: pathlib.Path, index: int) -> str:
 </main></body></html>"""
 
 
-def serve(run_dir: pathlib.Path, port: int) -> None:
-    turns = labelled_turns(run_dir)
+def serve(run_dir: pathlib.Path, port: int, probes: set[str] | None) -> None:
+    turns = labelled_turns(run_dir, probes)
     if not turns:
         raise SystemExit(f"no playable turns in {run_dir}")
     labels_file = run_dir / "labels.jsonl"
@@ -226,7 +228,8 @@ def serve(run_dir: pathlib.Path, port: int) -> None:
                 index = next(
                     (i for i, t in enumerate(turns) if t["game_id"] not in labels), 0
                 )
-            self._send(render_page(run_dir, max(0, min(index, len(turns) - 1))))
+            index = max(0, min(index, len(turns) - 1))
+            self._send(render_page(run_dir, index, probes))
 
         def do_POST(self) -> None:
             length = int(self.headers.get("Content-Length", 0))
@@ -341,13 +344,17 @@ def main() -> int:
     label_cmd = commands.add_parser("label", help="serve the labelling page")
     label_cmd.add_argument("run_dir", type=pathlib.Path)
     label_cmd.add_argument("--port", type=int, default=8765)
+    label_cmd.add_argument(
+        "--probes", help="comma-separated probe ids: show only their turns"
+    )
     agree_cmd = commands.add_parser("agreement", help="compare labels with grades")
     agree_cmd.add_argument("run_dir", type=pathlib.Path)
     agree_cmd.add_argument("--split", choices=["dev", "test"], default="dev")
     args = parser.parse_args()
 
     if args.command == "label":
-        serve(args.run_dir, args.port)
+        probes = set(args.probes.split(",")) if args.probes else None
+        serve(args.run_dir, args.port, probes)
     else:
         agreement(args.run_dir, args.split)
     return 0

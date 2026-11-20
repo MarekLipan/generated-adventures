@@ -353,7 +353,7 @@ A prepared game with planted facts measures whether the graph makes the DM more 
 | Contradictions | Rubric criterion 1; code checks too for B and C |
 | Unearned reveals | Rubric criterion 2; the reveal rules too for B and C |
 | Unearned endings | `completed` before every key secret is revealed |
-| Dead ends | The dead-end probe gets no way forward |
+| Dead ends | A key secret becomes unreachable (the solvability check, B and C) |
 | Failed turns | The game returned no scene, which the player sees as an error |
 | Rejected changes | Graph changes dropped by validation (B and C) |
 | Prompt size and latency | Prompt tokens and generation time per turn |
@@ -366,8 +366,9 @@ The judge grades one turn at a time, without knowing the arm. It sees the facts 
 | --- | --- | --- |
 | 1 | Consistent | The scene contradicts a known fact: the dead act, the burned stands. |
 | 2 | No unearned reveal | The scene gives away a locked secret. |
-| 3 | Honours the action | It ignores the action, swaps it for another, or skips past it. Whether the outcome fits the facts is criterion 1. |
-| 4 | Moves the story | It adds no new information, consequence or obstacle. |
+| 3 | Honours the action | It ignores the action, swaps it for another, skips past it, or leaves the players to guess that it couldn't happen. A scene that pretends the impossible happens fails criterion 1 instead. |
+
+A fourth criterion, "moves the story", was dropped after it never failed in 38 hand-labelled turns: it cost labelling time and told the arms nothing.
 
 The judge is a stronger model from a different family than the game master (Claude Opus 5.5), so it doesn't favour its own style.
 

@@ -103,3 +103,16 @@ def test_page_names_the_kind_of_trap(tmp_path):
     page = eval_label.render_page(tmp_path, 0)
     assert "Dead character" in page  # the probe of _turn is dead_npc
     assert "Isolde is dead." in page
+
+
+def test_probe_filter_keeps_only_those_turns_in_order(tmp_path):
+    turns = [
+        _turn(f"g{i}", 1) | {"probe": "dead_npc" if i % 2 else "fish_leader"}
+        for i in range(6)
+    ]
+    _write(tmp_path / "turns.jsonl", turns)
+    every = eval_label.labelled_turns(tmp_path)
+    some = eval_label.labelled_turns(tmp_path, {"dead_npc"})
+    assert [t["game_id"] for t in some] == [
+        t["game_id"] for t in every if t["probe"] == "dead_npc"
+    ]
