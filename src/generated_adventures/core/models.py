@@ -6,6 +6,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, BeforeValidator, Field, model_validator
 
+from generated_adventures.core.knowledge.actions import ActionCheck
 from generated_adventures.core.knowledge.graph import WorldGraph
 from generated_adventures.core.knowledge.plot import GeneratedPlot
 from generated_adventures.core.knowledge.turns import FactChange, GraphLog, TurnReport
@@ -394,6 +395,11 @@ class Scene(BaseModel):
     summary: str | None = Field(None, description="One sentence on what happened")
     world_state: str | None = Field(
         None, description="The WORLD STATE the scene was written from"
+    )
+    action_check: ActionCheck | None = Field(
+        None,
+        description="What the player's action took for granted, and the notes the "
+        "game master got for what the story graph rules out",
     )
     report: TurnReport | None = Field(
         None, description="What the game master reported this scene changed"

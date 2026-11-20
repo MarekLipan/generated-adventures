@@ -29,6 +29,7 @@ TurnLogSource = Callable[[int], list[LogLine]]
 # Turn log line kind: (icon, colour).
 LOG_STYLES: dict[str, tuple[str, str]] = {
     "summary": ("📜", "#e8e2d0"),
+    "action": ("🔎", "#8ecae6"),
     "retry": ("↻", "#ffd166"),
     "accepted": ("✓", "#7ccf7a"),
     "rejected": ("✗", "#9a9a9a"),

@@ -9,8 +9,13 @@ While graphs are small it shows every fact that is still true. Selecting by the
 player's action comes later, if the evaluation or graph size calls for it.
 """
 
-from .graph import Node, WorldGraph
-from .rules import connected_locations, party_location, reachable_clues
+from .graph import WorldGraph
+from .rules import (
+    connected_locations,
+    party_location,
+    reachable_clues,
+    started_in,
+)
 
 GONE_STATUSES = {"dead", "missing", "destroyed", "burned"}
 
@@ -39,19 +44,6 @@ def _names(graph: WorldGraph, ids) -> str:
     return ", ".join(sorted(_name(graph, i) for i in ids))
 
 
-def _since(graph: WorldGraph, node: Node, relation: str, scene: int) -> int | None:
-    """The scene a node's current fact of ``relation`` started in, if after scene 0."""
-    for fact in graph.facts:
-        if (
-            fact.subject_id == node.id
-            and fact.relation == relation
-            and fact.holds_at(scene)
-            and fact.since_scene > 0
-        ):
-            return fact.since_scene
-    return None
-
-
 def _party(graph: WorldGraph, scene: int) -> str:
     here = party_location(graph, scene)
     if here is None:
@@ -73,7 +65,7 @@ def _people(graph: WorldGraph, scene: int) -> str:
     for npc in graph.of_type("npc", scene):
         status = graph.status(npc.id, scene) or "alive"
         if status == "dead":
-            since = _since(graph, npc, "status", scene)
+            since = started_in(graph, npc.id, "status", scene)
             when = f" since scene {since}" if since else ""
             lines.append(f"- {npc.name}: DEAD{when}. Can't speak, act or appear alive.")
             continue
@@ -90,7 +82,7 @@ def _people(graph: WorldGraph, scene: int) -> str:
         }
         if len(attitudes) == 1:
             attitude = attitudes.pop()
-            since = _since(graph, npc, "attitude", scene)
+            since = started_in(graph, npc.id, "attitude", scene)
             details.append(
                 f"{attitude} toward the party"
                 + (f" since scene {since}" if since else "")
@@ -111,7 +103,7 @@ def _places(graph: WorldGraph, scene: int) -> str:
     for place in graph.of_type("location", scene):
         status = graph.status(place.id, scene)
         state = f" {status.upper()}" if status else ""
-        since = _since(graph, place, "status", scene) if status else None
+        since = started_in(graph, place.id, "status", scene) if status else None
         when = f" since scene {since}" if since else ""
         routes = connected_locations(graph, place.id, scene)
         route_text = (

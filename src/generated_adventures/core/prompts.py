@@ -804,6 +804,49 @@ Write the scene again, answering the same player action, so that none of this ha
 Keep what was fine, and report the new scene's changes honestly in the same JSON structure."""
 
 
+def build_action_reading_prompt(action: str, catalog: str) -> str:
+    """Asks what a player's action takes for granted, before its scene is written.
+
+    The reader only lists assumptions; the game checks them against the story graph.
+    """
+    return f"""You read one player action from a tabletop adventure and list what it takes for granted.
+Don't judge whether it is possible: the game checks that.
+
+NAMES IN THIS ADVENTURE:
+{catalog}
+
+PLAYER ACTION:
+{action}
+
+List one claim for each of these, with the name exactly as listed above:
+- item: the action uses, shows, gives or reads an item as if the party already has it
+  ("Bran pulls out the ledger"). Not when they look for it, ask about it or examine it
+  where it is.
+- character: the action talks to, asks, meets or acts together with a character ("we ask
+  Voss for an escort"). Not when the character is only mentioned or asked about.
+- place: the party goes to, enters or crosses a place ("we take the bridge to the cove":
+  the bridge and the cove).
+- secret: the action asks for a secret's answer, or states it as fact ("who leads the
+  Syndicate?", "we know Quell is behind it").
+- ending: the action tries to finish the main quest now: accusing, arresting or
+  defeating whoever is behind it, or declaring the case solved. No name.
+Match a name when the action words it differently ("the book from the cove" for a
+ledger). Leave out anything that matches no listed name. An action that takes none of
+this for granted (a dice roll, looking around) gets an empty list.
+For each claim, quote the words of the action that make it."""
+
+
+def build_action_notes(notes: list[str]) -> str:
+    """The checked action's notes, for the scene prompt; empty without notes."""
+    if not notes:
+        return ""
+    listed = "\n".join(f"- {n}" for n in notes)
+    return f"""
+
+THE GAME CHECKED THIS ACTION AGAINST WORLD STATE. Follow these notes in this scene:
+{listed}"""
+
+
 def build_impossible_action_rules() -> str:
     """Returns rules for handling impossible player actions."""
     return """

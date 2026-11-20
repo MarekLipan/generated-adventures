@@ -12,6 +12,7 @@ import networkx as nx
 from pydantic import BaseModel
 
 from . import rules
+from .actions import ActionCheck
 from .graph import Fact, Node, WorldGraph
 from .turns import GraphLog
 
@@ -278,7 +279,7 @@ def _details(
 # --- Turn log -----------------------------------------------------------------------
 
 LogKind = Literal[
-    "summary", "retry", "accepted", "rejected", "problem", "ending", "context"
+    "summary", "action", "retry", "accepted", "rejected", "problem", "ending", "context"
 ]
 
 
@@ -288,11 +289,20 @@ class LogLine(BaseModel):
 
 
 def turn_log_lines(
-    summary: str | None, log: GraphLog | None, world_state: str | None = None
+    summary: str | None,
+    log: GraphLog | None,
+    world_state: str | None = None,
+    action_check: ActionCheck | None = None,
 ) -> list[LogLine]:
-    """What one scene did to the graph, as lines for the viewer's turn log, ending
-    with the WORLD STATE the scene was written from."""
+    """What one scene did to the graph, as lines for the viewer's turn log: the
+    notes on the player's action first, the WORLD STATE the scene was written
+    from last."""
     lines = [LogLine(kind="summary", text=summary)] if summary else []
+    if action_check:
+        lines += [
+            LogLine(kind="action", text=f"Action check: {n.text}")
+            for n in action_check.notes
+        ]
     context = [LogLine(kind="context", text=world_state)] if world_state else []
     if log is None:
         return lines + context

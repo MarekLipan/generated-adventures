@@ -123,7 +123,7 @@ CI runs all of these on every push.
 ```
 src/generated_adventures/
   core/              game engine: state, generation, prompts, media, model backends
-    generation/      LLM steps: scenarios, characters, scenes, recap
+    generation/      LLM steps: scenarios, characters, scenes, actions, recap
   webapp/            NiceGUI UI and the service layer it calls
   image_server.py    optional local image server
 tests/

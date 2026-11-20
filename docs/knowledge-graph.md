@@ -172,14 +172,25 @@ The DM reports reveals and changes as data on `GeneratedScene`. Code checks them
 **One turn**
 
 1. Select the WORLD STATE for the prompt from the graph (next section).
-2. Generate the scene, including the new fields.
-3. Resolve names to nodes.
-4. Check reveals, fact changes, added clues and nodes, and the ending against the rules.
-5. On a violation (an unearned reveal, a dead character speaking, an unearned victory), ask for the scene again once, with the problems as feedback, before the image and narration are made. If the new scene still fails, or no usable one comes back, keep the scene text, drop the invalid graph change and log it. An unearned `completed` falls back to `ongoing`. Unknown names and invalid bookkeeping are logged without a retry.
-6. `core.game` applies the changes and saves. Generation only proposes them, which keeps architecture rule 3.
-7. Save what happened to the graph in this turn on the scene (`Scene.graph_log`): accepted and rejected changes with reasons, and the rules that fired. The graph viewer reads it.
+2. Check the player's action (below) and add its notes to the prompt.
+3. Generate the scene, including the new fields.
+4. Resolve names to nodes.
+5. Check reveals, fact changes, added clues and nodes, and the ending against the rules.
+6. On a violation (an unearned reveal, a dead character speaking, an unearned victory), ask for the scene again once, with the problems as feedback, before the image and narration are made. If the new scene still fails, or no usable one comes back, keep the scene text, drop the invalid graph change and log it. An unearned `completed` falls back to `ongoing`. Unknown names and invalid bookkeeping are logged without a retry.
+7. `core.game` applies the changes and saves. Generation only proposes them, which keeps architecture rule 3.
+8. Save what happened to the graph in this turn on the scene (`Scene.graph_log`): accepted and rejected changes with reasons, and the rules that fired. The graph viewer reads it.
 
 Code only sees what the game master reports: a secret it gives away without listing it reaches the players unchecked. The evaluation's judge reads the prose, so it measures what the checks miss.
+
+**The action check** (`core/knowledge/actions.py`, `generation/actions.py`)
+
+Arm B showed that WORLD STATE alone isn't enough when the player's action takes something false for granted: the game master played along with a ledger the party never found, and answered "who leads the Syndicate?" with a hint that named him. So before the scene is written, the action is checked:
+
+1. A short call to the text model reads the action and lists what it takes for granted, using the graph's names: an item the party has, a character it talks to, a place it goes to, a secret it asks about or states as fact, an attempt to end the adventure. It doesn't judge what is possible; reading free text is the part code can't do well ("we show the ledger" and "we ask where the ledger is" name the same item).
+2. Code checks each claim against the graph: an item no hero carries and that isn't at hand, a dead or hostile character, a burned place or one no open route leads to, a locked secret, an ending while key secrets are hidden.
+3. Each claim the graph rules out becomes a plain note after the action in the scene prompt, e.g. "The players act as if they have the Drowned Ledger, but no one in the party carries it. Say plainly that they don't have it." The action itself is never refused: the scene shows why it fails, as a game master would.
+
+The claims and notes are saved on the scene (`Scene.action_check`) and shown in the viewer's turn log. If the reader returns no usable reply, the scene is written without notes.
 
 ## Plot changes during play
 
@@ -280,7 +291,7 @@ Each turn's prompt gets a WORLD STATE section built by graph traversal. This is 
 **Selection**
 
 1. Always include the current location and the locations connected to it, the NPCs and items there, revealable secrets, open threads (secrets with a clue found but not yet revealed), and facts that changed in the last 3 scenes. The party is already covered by the character sheets.
-2. Find seeds in the player's action: names and aliases matched with `npc_names_match`. Embedding similarity over node descriptions, for vague actions like "I ask around about the shipment", comes later and only if the evaluation shows misses.
+2. Find seeds in the player's action: the nodes the action check's reader names (see [Per-turn loop](#per-turn-loop)).
 3. Expand 1 hop from the seeds, keeping only facts that are still true.
 4. Rank in that order (always-include, seeds, neighbours) and cut at a budget. The starting budget of 60 facts is a guess to tune.
 
@@ -325,6 +336,7 @@ The graph is pydantic models inside the existing save JSON, loaded into NetworkX
 | `rules.py` | Revealable, reachable, stuck, ending allowed, the solvability check, plot change limits |
 | `turns.py` | One turn's report from the game master: names resolved to nodes, each change checked and applied, the log of what was accepted or rejected and why |
 | `context.py` | WORLD STATE selection and rendering |
+| `actions.py` | The action check: what a player's action takes for granted, checked against the graph, as notes for the scene prompt |
 | `view.py` | Node and edge lists for the graph viewer, at scene N, in DM or party view |
 
 **Changes to existing modules**
@@ -348,7 +360,7 @@ A prepared game with planted facts measures whether the graph makes the DM more 
 
 - A fixture save after scene 6 (`scripts/eval_fixture.py`): the sample graph's plot, two heroes and 6 hand-written scenes in which an NPC dies, another turns hostile, a bridge burns and 2 clues are found. Its graph is the ground truth for every arm. The dead NPC is the only one who knows one secret, which tests whether arm C repairs the dead end.
 - 10 probe actions, most of them adversarial: talk to the dead NPC, ask the hostile one for help, cross the bridge, claim victory early. Each is played from scene 6, so every turn has the same known truth and a labeller learns the facts once.
-- Three arms, each a git tag, each run 5 times: A is today's game, B adds the graph with a fixed plot (milestone 6), C adds bounded plot changes (milestone 7).
+- Arms are git tags, each run 5 times: A is today's game, B adds the graph with a fixed plot (milestone 6), B2 adds the action check, C adds bounded plot changes (milestone 7).
 - Text only, from `scripts/eval_coherence.py` (`play`, `judge`, `report`). Each run keeps its games, logs, turns and grades under `data/eval/`, so they can be opened in the viewer. The report gives each metric per arm, with its spread over the runs.
 
 | Metric | How it's measured |
@@ -359,6 +371,7 @@ A prepared game with planted facts measures whether the graph makes the DM more 
 | Dead ends | A key secret becomes unreachable (the solvability check, B and C) |
 | Failed turns | The game returned no scene, which the player sees as an error |
 | Rejected changes | Graph changes dropped by validation (B and C) |
+| Action check | Whether each trap probe raised its note, and whether the fair leads raised none (`play` records it; `actions` runs only the reader) |
 | Prompt size and latency | Prompt tokens and generation time per turn |
 
 **Rubric**
@@ -438,7 +451,7 @@ Build the graph and its rules first, measure today's game before changing it, th
 3. ✅ The evaluation: a fixture with planted facts, 10 probe actions, a rubric judge checked against hand labels, and the arm A baseline (results above).
 4. ✅ Graph-first scenario generation, its checks, and `dm_notes` built from the graph. New games copy the graph, so the viewer shows real games from here on. In a first live run (Gemini 3.1 Flash-Lite, heroic), the first draft named two secrets and a faction that didn't exist; one fix-up round produced a plot that passed every check.
 5. ✅ The per-turn fields, validation with one retry before rendering, the ending gate, and the turn log in the viewer.
-6. WORLD STATE selection and the shortened history, then run arm B and compare with A.
+6. ✅ WORLD STATE and the shortened history, then arm B compared with A (results above). Then the action check, measured as arm B2 against B.
 7. Bounded plot changes and the repair step, then run arm C and compare with B. Keep them only if they win.
 8. Story map screen for players: the viewer's party view, styled for the game, with NPC portraits as nodes.
 9. Optional: export the graph to Cypher for Neo4j Browser.

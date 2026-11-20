@@ -12,6 +12,7 @@ from pydantic_ai.messages import ModelResponse, TextPart
 
 from generated_adventures.core import game, persistence
 from generated_adventures.core.generation import scenes
+from generated_adventures.core.knowledge.actions import ActionReading
 from generated_adventures.core.knowledge.turns import FactChange
 from generated_adventures.core.models import (
     GeneratedScene,
@@ -29,6 +30,16 @@ def _scene(text: str, **fields) -> GeneratedScene:
         prompt=PromptType(type="action", prompt_text="What now?"),
         **fields,
     )
+
+
+@pytest.fixture(autouse=True)
+def nothing_taken_for_granted(monkeypatch):
+    """The action reader finds nothing; tests/test_actions.py covers it."""
+
+    async def read(action, catalog):
+        return ActionReading()
+
+    monkeypatch.setattr(game, "read_action", read)
 
 
 @pytest.fixture

@@ -27,6 +27,7 @@ from ..models import (
 )
 from ..names import names_match, npc_names_match
 from ..prompts import (
+    build_action_notes,
     build_dice_check_resolution_rules,
     build_impossible_action_rules,
     build_scene_correction,
@@ -541,6 +542,7 @@ async def generate_next_scene(
     art_style: str | None = None,
     scale: str = "any",
     review: Review | None = None,
+    action_notes: list[str] | None = None,
 ) -> tuple[Scene, list[Character], dict[str, Asset], dict[str, Location]]:
     """Generate the next scene based on the story so far and player action.
 
@@ -554,6 +556,8 @@ async def generate_next_scene(
         conversation_history: List of dicts containing scene_text, prompt, and player_action for full context
         existing_assets: Dictionary of existing assets (NPCs/objects) for consistency
         existing_locations: Dictionary of existing locations for consistency
+        action_notes: What the action takes for granted that the story graph rules
+            out (see core.knowledge.actions)
 
     Returns:
         Tuple of (Scene object, Updated character list, Updated assets dictionary, Updated locations dictionary)
@@ -641,7 +645,7 @@ async def generate_next_scene(
     # Current action context (this is the response to the last prompt)
     action_context = (
         f"\n\nCURRENT PLAYER ACTION: {player_action}" if player_action else ""
-    )
+    ) + build_action_notes(action_notes or [])
 
     # Check if the last prompt was a dice_check to include resolution rules
     dice_check_rules = ""

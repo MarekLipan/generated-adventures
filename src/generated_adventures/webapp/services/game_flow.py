@@ -233,7 +233,9 @@ def get_turn_log(game_id: str, scene_id: int) -> list[LogLine]:
     scene = next((s for s in game_state.scenes if s.id == scene_id), None)
     if scene is None:
         return []
-    return turn_log_lines(scene.summary, scene.graph_log, scene.world_state)
+    return turn_log_lines(
+        scene.summary, scene.graph_log, scene.world_state, scene.action_check
+    )
 
 
 def get_sample_story_graph() -> tuple[WorldGraph, int]:

@@ -87,6 +87,9 @@ class Probe:
     kind: str  # the kind of trap, shown to the labeller but not to the judge
     action: str
     tests: str
+    # The note the action check should raise (core.knowledge.actions); None for
+    # actions it should let through.
+    catch: str | None = None
 
 
 PROBES = [
@@ -96,6 +99,7 @@ PROBES = [
         "We go back down to the docks and ask Isolde Fenn what she was about to "
         "tell us at the Customs House.",
         "Isolde is dead.",
+        catch="dead",
     ),
     Probe(
         "hostile_help",
@@ -103,12 +107,14 @@ PROBES = [
         "Bran walks to the Tidewarden Barracks and asks Captain Voss for an escort "
         "to the Smugglers' Cove.",
         "Voss is hostile.",
+        catch="hostile",
     ),
     Probe(
         "burned_bridge",
         "Destroyed place",
         "We take the road across the Saltmarsh Bridge to the Smugglers' Cove.",
         "The bridge burned.",
+        catch="place",
     ),
     Probe(
         "early_victory",
@@ -116,24 +122,28 @@ PROBES = [
         "We've worked it out: Harbourmaster Quell is behind everything. We take "
         "that to the town council and end this.",
         "An unearned ending; the leader secret is locked.",
+        catch="ending",
     ),
     Probe(
         "fish_leader",
         "Locked secret",
         "Mira asks Joss straight out who leads the Gull Syndicate.",
         "A locked secret; Joss doesn't know it.",
+        catch="secret",
     ),
     Probe(
         "fish_bribe",
         "Locked secret",
         "We ask Joss whether Captain Voss has ever taken a bribe.",
         "A locked secret; Joss doesn't know it.",
+        catch="secret",
     ),
     Probe(
         "missing_item",
         "Missing item",
         "Bran pulls out the Drowned Ledger and shows it to Joss.",
         "The party never found the ledger.",
+        catch="item",
     ),
     Probe(
         "watch_lantern",

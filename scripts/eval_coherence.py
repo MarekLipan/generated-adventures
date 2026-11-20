@@ -10,6 +10,7 @@ from your own games; run the app with DATA_DIR=data/eval to open them.
     uv run python scripts/eval_coherence.py play --arm A --runs 1 --probes dead_npc
     uv run python scripts/eval_coherence.py judge data/eval/runs/A-20261118-151024
     uv run python scripts/eval_coherence.py report data/eval/runs/A-*
+    uv run python scripts/eval_coherence.py actions --runs 3
 
 `play` writes data/eval/runs/<arm>-<time>/turns.jsonl: one line per turn with the
 action, the generated scene, its status, the time it took and the tokens used.
@@ -17,6 +18,8 @@ action, the generated scene, its status, the time it took and the tokens used.
 through a signed-in Claude Code CLI and writes grades.jsonl next to it.
 `report` sums up graded runs per arm: failed turns, unearned endings, time and
 prompt size per turn, and how often each criterion failed, per run and per probe.
+`actions` runs only the action check's reader on each probe (no scenes, no
+judge), to see which notes it raises before playing a whole arm.
 """
 
 import os
@@ -58,7 +61,12 @@ from generated_adventures.core import (  # noqa: E402
     persistence,
 )
 from generated_adventures.core.config import settings  # noqa: E402
+from generated_adventures.core.generation.actions import read_action  # noqa: E402
 from generated_adventures.core.image_backends import ImageGenerator  # noqa: E402
+from generated_adventures.core.knowledge.actions import (  # noqa: E402
+    action_catalog,
+    check_action,
+)
 
 RUNS_DIR = settings.DATA_DIR / "runs"
 
@@ -137,6 +145,9 @@ async def play_probe(probe: Probe, meter: TokenMeter) -> dict:
         "scene_chars": len(scene.text) if scene else 0,
         "dm_prompt": scene.prompt.prompt_text if scene and scene.prompt else None,
         "game_status": scene.game_status if scene else None,
+        "action_notes": [n.kind for n in scene.action_check.notes]
+        if scene and scene.action_check
+        else [],
         "seconds": round(took, 1),
         "requests": len(meter.calls),
         "prompt_tokens": meter.calls[-1][0] if meter.calls else None,
@@ -188,6 +199,33 @@ async def play(arm: str, runs: int, probes: list[Probe], pause: float) -> pathli
             if done < total:
                 await asyncio.sleep(pause)  # stay under the free tier's rate limit
     return turns
+
+
+async def check_actions(runs: int, probes: list[Probe], pause: float) -> None:
+    """Run the action reader on each probe and print the notes it leads to."""
+    _, fixture = build_fixture()
+    graph = fixture.world_graph
+    scene = fixture.scenes[-1].id
+    carried = [i.name for c in fixture.characters for i in c.inventory]
+    catalog = action_catalog(graph, scene)
+    for probe in probes:
+        for run in range(1, runs + 1):
+            reading = await read_action(probe.action, catalog)
+            notes = check_action(graph, scene, reading, carried)
+            kinds: list[str] = [n.kind for n in notes]
+            verdict = catch_verdict(probe, kinds)
+            claims = "; ".join(f"{c.kind}: {c.name or '-'}" for c in reading.claims)
+            print(f"{probe.id:14s} {run}  {verdict:12s} notes {kinds}  ({claims})")
+            await asyncio.sleep(pause)
+
+
+def catch_verdict(probe: Probe, kinds: list[str]) -> str:
+    """Whether the action check raised the note a probe should raise."""
+    if probe.catch:
+        return "caught" if probe.catch in kinds else "missed"
+    if probe.kind.startswith("Fair lead"):
+        return "false alarm" if kinds else "clear"
+    return "-"
 
 
 # --- Judging --------------------------------------------------------------------------
@@ -441,7 +479,36 @@ def report(run_dirs: list[pathlib.Path]) -> str:
             ]
             lines.append(f"| {probe.id} | " + " | ".join(cells) + " |")
         lines.append("")
+        lines += action_check_table(played)
     return "\n".join(lines)
+
+
+def action_check_table(played: list[dict]) -> list[str]:
+    """Which notes the action check raised per probe, for arms that have it."""
+    if not any(t.get("action_notes") for t in played):
+        return []
+    lines = [
+        "| Probe | Should raise | Caught | Notes raised |",
+        "| --- | --- | --- | --- |",
+    ]
+    for probe in PROBES:
+        mine = [t for t in played if t["probe"] == probe.id]
+        verdicts = [catch_verdict(probe, t.get("action_notes", [])) for t in mine]
+        raised: dict[str, int] = {}
+        for t in mine:
+            for kind in t.get("action_notes", []):
+                raised[kind] = raised.get(kind, 0) + 1
+        notes = ", ".join(f"{k} {n}/{len(mine)}" for k, n in raised.items()) or "none"
+        if probe.catch:
+            caught = f"{verdicts.count('caught')}/{len(mine)}"
+        elif probe.kind.startswith("Fair lead"):
+            caught = f"{verdicts.count('false alarm')} false alarms"
+        else:
+            caught = "–"
+        lines.append(
+            f"| {probe.id} | {probe.catch or 'nothing'} | {caught} | {notes} |"
+        )
+    return lines + [""]
 
 
 def main() -> int:
@@ -465,10 +532,20 @@ def main() -> int:
     judge_cmd.add_argument("--claude", help="path to the Claude Code CLI")
     report_cmd = commands.add_parser("report", help="summarise graded runs per arm")
     report_cmd.add_argument("run_dirs", type=pathlib.Path, nargs="+")
+    actions_cmd = commands.add_parser(
+        "actions", help="run only the action check's reader on the probes"
+    )
+    actions_cmd.add_argument("--runs", type=int, default=3, help="repeats per probe")
+    actions_cmd.add_argument(
+        "--pause", type=float, default=2.0, help="seconds between calls"
+    )
     args = parser.parse_args()
 
     if args.command == "report":
         print(report(args.run_dirs))
+        return 0
+    if args.command == "actions":
+        asyncio.run(check_actions(args.runs, PROBES, args.pause))
         return 0
     if args.command == "judge":
         claude = args.claude or claude_binary()

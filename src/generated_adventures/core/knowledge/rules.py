@@ -58,6 +58,21 @@ def is_stuck(
     return current_scene - max(found, default=0) >= window
 
 
+def started_in(
+    graph: WorldGraph, node_id: str, relation: str, scene: int | None = None
+) -> int | None:
+    """The scene a node's current fact of ``relation`` started in, if after scene 0."""
+    for fact in graph.facts:
+        if (
+            fact.subject_id == node_id
+            and fact.relation == relation
+            and fact.holds_at(scene)
+            and fact.since_scene > 0
+        ):
+            return fact.since_scene
+    return None
+
+
 # --- Where the party can go and what it can find ----------------------------------------
 
 

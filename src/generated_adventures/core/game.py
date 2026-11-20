@@ -6,15 +6,21 @@ It manages an in-memory mapping of games and exposes helpers to advance the
 scene-based story by calling the generation steps.
 """
 
+import logging
 from datetime import datetime
 
 from . import game_log, persistence
 from .generation import scenarios, scenes
+from .generation.actions import read_action
 from .knowledge import turns
+from .knowledge.actions import ActionCheck, action_catalog, check_action
 from .knowledge.context import world_state
 from .knowledge.plot import start_game_graph
+from .llm import GenerationError
 from .models import Asset, Character, Game, ScenarioTemplate, Scene
 from .prompts import hero_look, scene_story_context
+
+logger = logging.getLogger(__name__)
 
 # In-memory storage for active games, mapping game_id to a Game object.
 games: dict[str, Game] = {}
@@ -230,8 +236,10 @@ async def advance_scene(game_id: str, player_action: str | None) -> Scene | None
     if not scenario:
         return None
 
-    # The story graph as it stands after the last scene.
+    # The story graph as it stands after the last scene, and what the action
+    # takes for granted that it rules out.
     state = world_state(game_state.world_graph, last_id)
+    action_check = await _check_action(game_state, last_id, player_action)
 
     (
         next_scene,
@@ -251,9 +259,11 @@ async def advance_scene(game_id: str, player_action: str | None) -> Scene | None
         art_style=game_state.art_style,
         scale=scenario.scale or "any",
         review=_review(game_state, last_id + 1),
+        action_notes=[n.text for n in action_check.notes] if action_check else [],
     )
     game_state.player_actions = actions
     next_scene.world_state = state or None
+    next_scene.action_check = action_check
     _apply_turn(game_state, next_scene)
     game_state.scenes.append(next_scene)
     game_state.characters = updated_characters  # Update character states
@@ -264,6 +274,39 @@ async def advance_scene(game_id: str, player_action: str | None) -> Scene | None
 
 
 # --- The story graph, turn by turn -------------------------------------------------
+
+
+async def _check_action(
+    game: Game, scene: int, action: str | None
+) -> ActionCheck | None:
+    """What the action takes for granted, checked against the graph after ``scene``.
+
+    Without a usable reading the scene is still written, just without notes.
+    """
+    graph = game.world_graph
+    if not action or graph.is_empty():
+        return None
+    try:
+        reading = await read_action(action, action_catalog(graph, scene))
+    except GenerationError as e:
+        logger.warning(f"Couldn't read the action after scene {scene}: {e}")
+        return None
+    carried = [item.name for hero in game.characters for item in hero.inventory]
+    check = ActionCheck(
+        claims=reading.claims, notes=check_action(graph, scene, reading, carried)
+    )
+    game_log.record(
+        f"Action check after scene {scene}",
+        {
+            "takes for granted": [
+                f"{c.kind}: {c.name or '-'} ({c.quote})" for c in check.claims
+            ]
+            or "nothing",
+            "notes for the game master": [n.text for n in check.notes] or "none",
+        },
+        game.id,
+    )
+    return check
 
 
 def _review(game: Game, scene_id: int):
