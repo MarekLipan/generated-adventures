@@ -175,9 +175,11 @@ The DM reports reveals and changes as data on `GeneratedScene`. Code checks them
 2. Generate the scene, including the new fields.
 3. Resolve names to nodes.
 4. Check reveals, fact changes, added clues and nodes, and the ending against the rules.
-5. On a violation, retry once with the violation as feedback. If it still fails, keep the scene text, drop the invalid graph change and log it. An unearned `completed` falls back to `ongoing`.
+5. On a violation (an unearned reveal, a dead character speaking, an unearned victory), ask for the scene again once, with the problems as feedback, before the image and narration are made. If it still fails, keep the scene text, drop the invalid graph change and log it. An unearned `completed` falls back to `ongoing`. Unknown names and invalid bookkeeping are logged without a retry.
 6. `core.game` applies the changes and saves. Generation only proposes them, which keeps architecture rule 3.
 7. Save what happened to the graph in this turn on the scene (`Scene.graph_log`): accepted and rejected changes with reasons, and the rules that fired. The graph viewer reads it.
+
+Code only sees what the game master reports: a secret it gives away without listing it reaches the players unchecked. The evaluation's judge reads the prose, so it measures what the checks miss.
 
 ## Plot changes during play
 
@@ -419,12 +421,12 @@ Build the graph and its rules first, measure today's game before changing it, th
 
 - [x] Plot and main quest as prose next to the graph? Main quest yes (short, no hidden truths); plot and NPCs no, the graph replaces them.
 - [x] Can the DM improvise during play? Yes, bounded: secrets are fixed, clues and world nodes may be added. See [Plot changes during play](#plot-changes-during-play).
+- [x] On an invalid reveal, retry the scene or drop the graph change? Retry once, with the problems as feedback, before anything is rendered: only a new scene fixes the text the players read. A secret whose prerequisite comes out in the same scene still counts as unearned.
+- [x] How strict is `found_via`? A reported clue counts only if something it is found via is at the party's location or one step away, and the party only moves along open routes. Leniency let the game master invent clues in the first live test: Joss handed over a pay slip hidden in the barracks, which made the bribe look earned. While the party's location is unknown, anything goes.
 
 **Open questions**
 
-- [ ] On an invalid reveal, retry the scene, or keep the text and drop the graph change straight away?
 - [ ] Is a limit of 2 new nodes per scene right, or should it depend on scale?
 - [ ] Should the viewer stay a drawer on the adventure page, or only be a separate page?
 - [ ] Are the sizes per scale right?
 - [ ] Is an Event node type needed, or do timed facts cover it?
-- [ ] How strict is `found_via`? Must the party be at the place, or with the NPC, when a clue is found?

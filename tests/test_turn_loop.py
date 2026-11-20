@@ -1,0 +1,149 @@
+"""The per-turn loop: a scene's report is checked, retried once, applied and logged.
+
+The LLM is a FunctionModel and rendering is stubbed. The game runs on the
+evaluation save (scripts/eval_fixture.py), the Brinewater mystery after scene 6.
+"""
+
+import pathlib
+
+import pytest
+from eval_fixture import build_fixture
+from pydantic_ai.messages import ModelResponse, TextPart
+
+from generated_adventures.core import game, persistence
+from generated_adventures.core.generation import scenes
+from generated_adventures.core.knowledge.turns import FactChange
+from generated_adventures.core.models import (
+    GeneratedScene,
+    NarrationSegment,
+    PromptType,
+)
+
+LEADER = "Harbourmaster Quell leads the Gull Syndicate"
+
+
+def _scene(text: str, **fields) -> GeneratedScene:
+    return GeneratedScene(
+        scene_text=text,
+        visual_description="Joss at the lantern.",
+        prompt=PromptType(type="action", prompt_text="What now?"),
+        **fields,
+    )
+
+
+@pytest.fixture
+def renders(monkeypatch):
+    """Stub rendering; count the images made."""
+    made = []
+
+    def image(generator, game_id, scene_id, *args):
+        made.append(scene_id)
+        return pathlib.Path(f"scene_{scene_id:03d}.png")
+
+    async def voiceover(*args):
+        return None
+
+    monkeypatch.setattr(scenes, "shared_image_generator", lambda: object())
+    monkeypatch.setattr(scenes, "generate_scene_image_sync", image)
+    monkeypatch.setattr(scenes, "generate_scene_voiceover", voiceover)
+    monkeypatch.setattr(
+        scenes,
+        "_process_scene_assets",
+        lambda g, s, p, existing, gen, a: (existing, []),
+    )
+    return made
+
+
+@pytest.fixture
+def brinewater(monkeypatch):
+    """The evaluation save in memory, with saving switched off."""
+    scenario, saved = build_fixture()
+    monkeypatch.setitem(game.games, saved.id, saved)
+    monkeypatch.setattr(game, "get_scenario_from_game", lambda game_id: scenario)
+    monkeypatch.setattr(persistence, "save_game", lambda g: None)
+    return saved
+
+
+def _replies(fake_llm, *generated: GeneratedScene) -> list[str]:
+    """Answer the scene calls in order; returns the prompts the model got."""
+    queue = list(generated)
+    return fake_llm(
+        lambda: ModelResponse(parts=[TextPart(queue.pop(0).model_dump_json())])
+    )
+
+
+async def test_a_leaked_secret_is_asked_for_again_once_before_rendering(
+    fake_llm, renders, brinewater
+):
+    leak = _scene("Joss whispers: Quell runs it all.", secrets_revealed=[LEADER])
+    fixed = _scene("Joss shakes his head: he won't say who pays the Syndicate.")
+    prompts = _replies(fake_llm, leak, fixed)
+
+    scene = await game.advance_scene(brinewater.id, "Mira asks Joss who leads them.")
+
+    assert len(prompts) == 2
+    assert "found problems the players would read" in prompts[1]
+    assert LEADER in prompts[1]
+    assert scene is not None and scene.text.startswith("Joss shakes his head")
+    assert renders == [7]  # one image, for the fixed scene only
+    assert scene.graph_log is not None
+    assert len(scene.graph_log.retried_for) == 1
+    assert scene.graph_log.violations == []
+
+
+async def test_a_still_leaking_retry_keeps_the_text_but_not_the_graph_change(
+    fake_llm, renders, brinewater
+):
+    leak = _scene("Joss whispers: Quell runs it all.", secrets_revealed=[LEADER])
+    prompts = _replies(fake_llm, leak, leak)
+
+    scene = await game.advance_scene(brinewater.id, "Mira asks Joss who leads them.")
+
+    assert len(prompts) == 2  # only one retry
+    assert scene is not None and scene.graph_log is not None
+    assert scene.graph_log.violations
+    assert brinewater.world_graph.nodes["leader"].discovered_in_scene is None
+
+
+async def test_accepted_changes_reach_the_graph_and_the_save(
+    fake_llm, renders, brinewater
+):
+    earned = _scene(
+        "Mira finds a silver gull in Maren's coat. Maren is the informant.",
+        clues_found=["A Syndicate silver gull in Maren's coat"],
+        secrets_revealed=["Old Maren is the Syndicate's informant"],
+        fact_changes=[
+            FactChange(
+                subject="Old Maren", kind="attitude", target="party", value="hostile"
+            )
+        ],
+        narration_segments=[
+            NarrationSegment(speaker="Old Maren", gender="male", text="Thieves!")
+        ],
+        summary="Mira found a Syndicate token on Maren.",
+    )
+    _replies(fake_llm, earned)
+
+    scene = await game.advance_scene(brinewater.id, "Mira searches Maren's coat.")
+
+    graph = brinewater.world_graph
+    assert graph.nodes["informant"].discovered_in_scene == 7
+    assert graph.nodes["gull_token"].discovered_in_scene == 7
+    hostile = {f.object_id for f in graph.edges("attitude") if f.subject_id == "maren"}
+    assert hostile == {"mira", "bran"}
+    assert (
+        scene is not None and scene.summary == "Mira found a Syndicate token on Maren."
+    )
+    assert scene.graph_log is not None and scene.graph_log.retried_for == []
+
+
+async def test_an_unearned_victory_falls_back_to_ongoing(fake_llm, renders, brinewater):
+    victory = _scene(
+        "The council cheers. Brinewater is saved!", game_status="completed"
+    )
+    _replies(fake_llm, victory, victory)
+
+    scene = await game.advance_scene(brinewater.id, "We go to the council.")
+
+    assert scene is not None and scene.game_status == "ongoing"
+    assert scene.graph_log is not None and scene.graph_log.ending_blocked

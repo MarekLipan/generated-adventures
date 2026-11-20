@@ -84,6 +84,21 @@ def connected_locations(
     return linked
 
 
+def route_exists(
+    graph: WorldGraph, start: str, goal: str, scene: int | None = None
+) -> bool:
+    """True when ``goal`` can be reached from ``start`` along open connections."""
+    seen, queue = {start}, deque([start])
+    while queue:
+        place = queue.popleft()
+        if place == goal:
+            return True
+        for nxt in connected_locations(graph, place, scene) - seen:
+            seen.add(nxt)
+            queue.append(nxt)
+    return False
+
+
 def present_at(
     graph: WorldGraph, location_id: str, scene: int | None = None
 ) -> set[str]:

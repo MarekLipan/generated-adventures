@@ -10,6 +10,7 @@ from datetime import datetime
 
 from . import game_log, persistence
 from .generation import scenarios, scenes
+from .knowledge import turns
 from .knowledge.plot import start_game_graph
 from .models import Asset, Character, Game, ScenarioTemplate, Scene
 from .prompts import hero_look
@@ -150,7 +151,9 @@ async def generate_opening_scene(game_id: str):
         scene_id=OPENING_SCENE_ID,
         art_style=game.art_style,
         scale=scenario.scale or "any",
+        review=_review(game, OPENING_SCENE_ID),
     )
+    _apply_turn(game, opening_scene)
     game.scenes.append(opening_scene)
     game.characters = updated_characters  # Update character states
     game.assets = updated_assets  # Update assets
@@ -238,11 +241,51 @@ async def advance_scene(game_id: str, player_action: str | None) -> Scene | None
         existing_locations=game_state.locations,
         art_style=game_state.art_style,
         scale=scenario.scale or "any",
+        review=_review(game_state, last_id + 1),
     )
     game_state.player_actions = actions
+    _apply_turn(game_state, next_scene)
     game_state.scenes.append(next_scene)
     game_state.characters = updated_characters  # Update character states
     game_state.assets = updated_assets  # Update assets
     game_state.locations = updated_locations  # Update locations
     persistence.save_game(game_state)
     return next_scene
+
+
+# --- The story graph, turn by turn -------------------------------------------------
+
+
+def _review(game: Game, scene_id: int):
+    """Checks a scene's report against the graph before the scene is rendered."""
+    return lambda report: (
+        turns.check_turn(game.world_graph, scene_id, report).violations
+    )
+
+
+def _apply_turn(game: Game, scene: Scene) -> None:
+    """Apply what the scene validly changed to the graph, and log every decision.
+
+    A victory the plot doesn't allow yet falls back to "ongoing".
+    """
+    if scene.report is None:
+        return
+    check = turns.check_turn(game.world_graph, scene.id, scene.report)
+    turns.apply_turn(game.world_graph, scene.id, check)
+    check.log.retried_for = scene.graph_log.retried_for if scene.graph_log else []
+    scene.graph_log = check.log
+    if check.log.ending_blocked:
+        scene.game_status = "ongoing"
+    game_log.record(
+        f"Story graph after scene {scene.id}",
+        {
+            "asked again for": check.log.retried_for or "nothing",
+            "accepted": [e.change for e in check.log.entries if e.accepted]
+            or "nothing",
+            "rejected": [
+                f"{e.change}: {e.reason}" for e in check.log.entries if not e.accepted
+            ]
+            or "nothing",
+        },
+        game.id,
+    )

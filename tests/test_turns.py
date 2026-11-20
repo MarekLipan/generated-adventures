@@ -61,6 +61,7 @@ def test_a_secret_without_a_found_clue_is_a_violation():
 
 def test_found_clue_unlocks_its_secret_in_the_same_scene():
     _, result = check(
+        location_id="barracks",
         clues_found=["An old pay slip with Voss's name on it"],
         secrets_revealed=["Captain Voss once took a Syndicate bribe"],
     )
@@ -159,10 +160,55 @@ def test_victory_counts_secrets_revealed_in_the_same_scene():
     graph.nodes["informant"].discovered_in_scene = 6
     graph.nodes["gull_token"].discovered_in_scene = 6
     report = TurnReport(
-        clues_found=["Quell's seal on the smuggled crates"],
+        location_id="barracks",
+        clues_found=["A Syndicate pay roster hidden in the barracks"],
         secrets_revealed=["Harbourmaster Quell leads the Gull Syndicate"],
         ending=True,
     )
     result = turns.check_turn(graph, SCENE, report)
     assert result.violations == []
     assert result.ending_allowed
+
+
+def test_a_clue_out_of_reach_is_a_violation_and_unlocks_nothing():
+    # The smoke test: Joss hands over the pay slip, which is hidden in the barracks.
+    _, result = check(
+        clues_found=["An old pay slip with Voss's name on it"],
+        secrets_revealed=["Captain Voss once took a Syndicate bribe"],
+    )
+    assert (
+        "only be found via Tidewarden Barracks, out of reach from Old Lighthouse"
+        in (result.violations[0])
+    )
+    assert "none of its clues has been found" in result.violations[1]
+    assert result.clues == result.secrets == []
+
+
+def test_a_clue_one_step_away_counts():
+    # Maren is at the docks, one step from the lighthouse.
+    _, result = check(clues_found=["A Syndicate silver gull in Maren's coat"])
+    assert result.violations == []
+
+
+def test_travel_needs_an_open_route():
+    graph, result = check(location_id="cove")  # the bridge to the cove burned
+    assert result.violations == [
+        "The party travels to Smugglers' Cove: no open route leads there from "
+        "Old Lighthouse"
+    ]
+    turns.apply_turn(graph, SCENE, result)
+    assert graph.targets("mira", "located_in") == ["lighthouse"]
+
+
+def test_without_a_known_party_location_anything_goes():
+    graph = sample.sample_graph()
+    graph.facts = [
+        f
+        for f in graph.facts
+        if f.relation != "located_in" or f.subject_id not in ("mira", "bran")
+    ]
+    report = TurnReport(
+        location_id="cove", clues_found=["Quell's seal on the smuggled crates"]
+    )
+    result = turns.check_turn(graph, SCENE, report)
+    assert result.violations == []

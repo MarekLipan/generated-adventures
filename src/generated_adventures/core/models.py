@@ -8,6 +8,7 @@ from pydantic import BaseModel, BeforeValidator, Field, model_validator
 
 from generated_adventures.core.knowledge.graph import WorldGraph
 from generated_adventures.core.knowledge.plot import GeneratedPlot
+from generated_adventures.core.knowledge.turns import FactChange, GraphLog, TurnReport
 from generated_adventures.core.shots import SHOTS, ShotName
 
 # Type aliases for strict field validation
@@ -390,6 +391,15 @@ class Scene(BaseModel):
     shot: str | None = Field(
         None, description="How this scene's illustration was framed (see core/shots.py)"
     )
+    summary: str | None = Field(None, description="One sentence on what happened")
+    report: TurnReport | None = Field(
+        None, description="What the game master reported this scene changed"
+    )
+    graph_log: GraphLog | None = Field(
+        None,
+        description="What the scene did to the story graph: accepted and rejected "
+        "changes with reasons, and whether the scene was asked for again",
+    )
 
 
 class Game(BaseModel):
@@ -740,4 +750,24 @@ class GeneratedScene(BaseModel):
     game_status: GameStatus = Field(
         default="ongoing",
         description="Status of the game: 'ongoing' (continue adventure), 'completed' (main quest fulfilled, party victorious), or 'failed' (all characters dead or quest failed). Set to 'failed' if ANY character reaches 0 health. Set to 'completed' only when the main quest objective is definitively achieved.",
+    )
+    clues_found: list[str] = Field(
+        default_factory=list,
+        description="Exact names of the clues (from SECRETS AND CLUES) the party "
+        "discovers in THIS scene.",
+    )
+    secrets_revealed: list[str] = Field(
+        default_factory=list,
+        description="Exact names of every secret this scene states, confirms or makes "
+        "plain to the players, even by accident. A hint that leaves it uncertain is "
+        "not a reveal.",
+    )
+    fact_changes: list[FactChange] = Field(
+        default_factory=list,
+        description="Facts that started in THIS scene: deaths and destruction "
+        "(status), changes of side (attitude), moves (located_in), items changing "
+        "hands (held_by).",
+    )
+    summary: str = Field(
+        "", description="One plain sentence on what happened in this scene."
     )

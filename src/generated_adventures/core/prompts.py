@@ -456,6 +456,25 @@ CRITICAL RULES FOR GAME STATUS (REQUIRED FIELD):
 - Do NOT set completed prematurely — a minor victory, or reaching the objective while a dilemma or
   its consequences remain unplayed, is still "ongoing".
 - Do NOT set completed just because things are going well — only when the main quest is truly resolved.
+- The main quest can only be completed once every key secret has been revealed; the game checks
+  this, and a "completed" before then is turned back to "ongoing".
+
+CRITICAL RULES FOR PLOT TRACKING (the game checks every entry against the plot):
+- Report what THIS scene changed, using names EXACTLY as written in SECRETS AND CLUES, Important
+  NPCs, Items and Locations. Empty lists when nothing changed.
+- clues_found: the clues the party discovers in this scene.
+- secrets_revealed: every secret this scene states, confirms or makes plain to the players, even
+  by accident (an NPC blurting it out, a document, unmistakable evidence). Report what the text
+  gives away, not what you meant to give away. A hint that leaves it uncertain is not a reveal.
+- Only reveal a secret once the party has found one of its clues AND every secret it depends on
+  ("only after") came out in an EARLIER scene. Until then, keep it to hints.
+- fact_changes: facts that started in this scene:
+  * status: someone died or went missing, something was destroyed or burned (value).
+  * attitude: an NPC or faction turned ally, neutral or hostile toward a hero, the party or a
+    faction (target, value).
+  * located_in: an NPC or item moved to a location (target).
+  * held_by: an item is now carried by an NPC (target).
+- summary: one plain sentence on what happened, for the adventure's record.
 
 IMAGE / SHOT DIRECTION (frame each scene like a book illustration):
 - Each scene has ONE illustration. Direct it like an illustrator choosing the single most evocative
@@ -647,7 +666,18 @@ Return your response in this JSON structure (ALL FIELDS REQUIRED):
     "camera_angle": "wide establishing shot" | "close interior view" | "aerial view" | "low angle" | null (optional),
     "focus_area": "specific area to emphasize" | null (optional, e.g., "the bar area", "the throne", "the entrance")
   } | null,
-  "game_status": "ongoing" | "completed" | "failed"
+  "game_status": "ongoing" | "completed" | "failed",
+  "clues_found": ["exact clue name from SECRETS AND CLUES", "..."],
+  "secrets_revealed": ["exact secret name from SECRETS AND CLUES", "..."],
+  "fact_changes": [
+    {
+      "subject": "exact name of who or what changed",
+      "kind": "status" | "attitude" | "located_in" | "held_by",
+      "target": "exact name of the other side, or 'party'" | null,
+      "value": "dead" | "missing" | "burned" | "ally" | "neutral" | "hostile" | null
+    }
+  ],
+  "summary": "One sentence on what happened in this scene"
 }
 
 NARRATION VOICE & RHYTHM (scene_text is read aloud by a text-to-speech narrator):
@@ -730,6 +760,22 @@ IMPORTANT - RELATIONSHIP BETWEEN location_reference AND visual_description:
   * If moving to new area, pick the most appropriate existing location type
   * Don't request new locations - work with what's available
 """.replace("<<SHOT MENU>>", shot_menu())
+
+
+def build_scene_correction(problems: list[str]) -> str:
+    """Asks for a scene again after the game found rule problems in it."""
+    listed = "\n".join(f"- {p}" for p in problems)
+    return f"""The game checked your scene against the plot and found problems the players would read:
+{listed}
+
+Write the scene again, answering the same player action, so that none of this happens:
+- Keep locked secrets hidden. Hints that leave them uncertain are fine.
+- Clues are only found where the plot puts them, and the party only reaches places
+  an open route leads to. If the players try something the plot doesn't allow, say
+  plainly why it doesn't work.
+- Dead characters don't speak or act.
+- The adventure stays "ongoing" until every key secret has been revealed.
+Keep what was fine, and report the new scene's changes honestly in the same JSON structure."""
 
 
 def build_impossible_action_rules() -> str:

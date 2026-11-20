@@ -2,9 +2,11 @@
 
 import asyncio
 import logging
+from collections.abc import Callable
 
 from ..character_updates import apply_character_updates, format_inventory
 from ..image_backends import ImageGenerator
+from ..knowledge.turns import GraphLog, TurnReport
 from ..llm import call_with_retries, text_agent
 from ..media import (
     ASSET_DIR,
@@ -27,6 +29,7 @@ from ..names import names_match, npc_names_match
 from ..prompts import (
     build_dice_check_resolution_rules,
     build_impossible_action_rules,
+    build_scene_correction,
     build_scene_generation_prompt_rules,
     format_existing_assets,
     format_existing_locations,
@@ -36,6 +39,9 @@ from ..prompts import (
 from ..shots import recent_shots_note
 
 logger = logging.getLogger(__name__)
+
+# Checks a scene's report against the plot; returns the problems players would read.
+Review = Callable[[TurnReport], list[str]]
 
 
 def _age_line(char: Character) -> str:
@@ -246,16 +252,28 @@ async def _run_scene(
     existing_assets: dict[str, Asset],
     existing_locations: dict[str, Location],
     art_style: str | None,
+    review: Review | None,
 ) -> tuple[Scene, list[Character], dict[str, Asset], dict[str, Location]]:
     """Ask the LLM for a scene and turn its reply into a playable scene.
 
-    Shared by the opening and every later scene: apply the party's changes,
-    resolve the location and assets, then render the image and narration in
-    parallel.
+    Shared by the opening and every later scene. ``review`` checks what the scene
+    reports it changed; if it finds problems the players would read, the scene is
+    asked for once more with those problems, before anything is rendered. Then the
+    party's changes are applied, the location and assets resolved, and the image
+    and narration rendered in parallel.
     """
     agent = text_agent(GeneratedScene)
     result = await call_with_retries(agent.run, prompt)
     generated = result.output
+    problems = review(_report(generated, existing_locations)) if review else []
+    if problems:
+        logger.info(f"Scene {scene_id} broke the plot rules, asking again: {problems}")
+        result = await call_with_retries(
+            agent.run,
+            build_scene_correction(problems),
+            message_history=result.all_messages(),
+        )
+        generated = result.output
 
     # Log generated scene details
     logger.info(f"=== {label} Scene Generated (Scene {scene_id}) ===")
@@ -362,7 +380,27 @@ async def _run_scene(
     )
     scene.voiceover_path = voiceover_web_path
     scene.location_reference = processed_location_ref
+    scene.summary = generated.summary or None
+    scene.report = _report(generated, existing_locations)
+    scene.graph_log = GraphLog(retried_for=problems)
     return scene, updated_characters, updated_assets, updated_locations
+
+
+def _report(generated: GeneratedScene, locations: dict[str, Location]) -> TurnReport:
+    """What a generated scene says it changed, for the game to check."""
+    place = generated.location_reference
+    return TurnReport(
+        clues_found=generated.clues_found,
+        secrets_revealed=generated.secrets_revealed,
+        fact_changes=generated.fact_changes,
+        location_id=place.location_id
+        if place and place.location_id in locations
+        else None,
+        speakers=[
+            s.speaker for s in generated.narration_segments if s.speaker != "Narrator"
+        ],
+        ending=generated.game_status == "completed",
+    )
 
 
 async def generate_opening_scene(
@@ -375,6 +413,7 @@ async def generate_opening_scene(
     scene_id: int = 1,
     art_style: str | None = None,
     scale: str = "any",
+    review: Review | None = None,
 ) -> tuple[Scene, list[Character], dict[str, Asset], dict[str, Location]]:
     """Generate the opening scene for the chosen scenario.
 
@@ -477,6 +516,7 @@ Make the scene immersive, clear, and exciting!
         existing_assets=existing_assets,
         existing_locations=existing_locations,
         art_style=art_style,
+        review=review,
     )
 
 
@@ -492,6 +532,7 @@ async def generate_next_scene(
     existing_locations: dict[str, Location],
     art_style: str | None = None,
     scale: str = "any",
+    review: Review | None = None,
 ) -> tuple[Scene, list[Character], dict[str, Asset], dict[str, Location]]:
     """Generate the next scene based on the story so far and player action.
 
@@ -637,4 +678,5 @@ Continue the adventure!
         existing_assets=existing_assets,
         existing_locations=existing_locations,
         art_style=art_style,
+        review=review,
     )

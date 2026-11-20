@@ -21,7 +21,7 @@ from pydantic import BaseModel, Field
 from .graph import Fact, WorldGraph
 from .ontology import ATTITUDES, NodeType, value_error
 from .plot import normalize_name
-from .rules import is_available
+from .rules import is_available, party_location, reachable_clues, route_exists
 
 ChangeKind = Literal["status", "attitude", "located_in", "held_by"]
 
@@ -70,7 +70,10 @@ class GraphLog(BaseModel):
     violations: list[str] = Field(
         default_factory=list, description="Problems the players could read in the scene"
     )
-    retried: bool = Field(False, description="The scene was asked for again once")
+    retried_for: list[str] = Field(
+        default_factory=list,
+        description="The problems the scene was asked for again for, once",
+    )
     ending_blocked: bool = False
 
 
@@ -102,10 +105,10 @@ def check_turn(graph: WorldGraph, scene: int, report: TurnReport) -> TurnCheck:
     """Check a scene's report against the graph as it stood before the scene."""
     check = TurnCheck()
     before = scene - 1
-    _check_clues(graph, before, report, check)
+    where = _check_location(graph, scene, report, check)
+    _check_clues(graph, before, where, report, check)
     _check_secrets(graph, scene, report, check)
     _check_facts(graph, scene, report, check)
-    _check_location(graph, scene, report, check)
     _check_speakers(graph, before, report, check)
     _check_ending(graph, before, report, check)
     return check
@@ -153,8 +156,18 @@ def _words(normalized: str) -> frozenset[str]:
 
 
 def _check_clues(
-    graph: WorldGraph, before: int, report: TurnReport, check: TurnCheck
+    graph: WorldGraph,
+    before: int,
+    where: str | None,
+    report: TurnReport,
+    check: TurnCheck,
 ) -> None:
+    """A clue counts where the plot puts it: found via something at the party's
+    location or one step away. Anywhere goes while the party's location is unknown.
+    """
+    here = (
+        None if where is None else {c.id for c in reachable_clues(graph, where, before)}
+    )
     for name in report.clues_found:
         change = f"Clue found: {name}"
         clue = find(graph, name, ("clue",))
@@ -164,6 +177,16 @@ def _check_clues(
             continue
         elif not is_available(graph, clue, before):
             check.reject(change, f"it is {graph.status(clue, before)}")
+        elif here is not None and where is not None and clue not in here:
+            sources = ", ".join(
+                graph.nodes[s].name for s in graph.targets(clue, "found_via", before)
+            )
+            check.reject(
+                change,
+                f"it can only be found via {sources}, out of reach from "
+                f"{graph.nodes[where].name}",
+                violation=True,
+            )
         else:
             check.clues.append(clue)
             check.accept(change)
@@ -295,13 +318,25 @@ def _facts_for(
 
 def _check_location(
     graph: WorldGraph, scene: int, report: TurnReport, check: TurnCheck
-) -> None:
-    """The scene's location moves the party there, and counts as visited."""
+) -> str | None:
+    """The scene's location moves the party there, if an open route leads there.
+
+    Returns where the party is during the scene, or None when the graph can't
+    tell.
+    """
+    before = scene - 1
+    start = party_location(graph, before)
     place = report.location_id
-    if place is None or graph.nodes.get(place) is None:
-        return
-    if graph.nodes[place].type != "location":
-        return
+    node = graph.nodes.get(place) if place else None
+    if place is None or node is None or node.type != "location":
+        return start
+    if start is not None and not route_exists(graph, start, place, before):
+        check.reject(
+            f"The party travels to {node.name}",
+            f"no open route leads there from {graph.nodes[start].name}",
+            violation=True,
+        )
+        return start
     for hero in graph.of_type("hero"):
         if place not in graph.targets(hero.id, "located_in", scene - 1):
             check.facts.append(
@@ -313,6 +348,7 @@ def _check_location(
                 )
             )
     check.met.append(place)
+    return place
 
 
 def _check_speakers(
