@@ -381,9 +381,23 @@ The judge is a stronger model from a different family than the game master (Clau
 
 Labels belong to saved turns, so a reworded rubric is graded again without new labels.
 
+**Results: the judge** (38 hand-labelled arm A turns, each graded twice)
+
+- Agreement with the hand labels: 54 of 57 verdicts on the tuning half (95%), 53 of 57 on the held-out half (93%).
+- On the 19 turns that weren't discussed with the judge's model during labelling: 55 of 57 (96%). Discussing a turn with the judge's model makes its label less independent, so those turns are reported apart.
+- Held-out: every unearned reveal caught (9 of 9) and 1 false alarm in 40 passes. Weakest on "honours the action" (1 of 3 fails caught).
+- The judge gives the same verdict when grading a turn again 95% of the time.
+
+**Results: arm A baseline** (version 0.2.1, 5 runs of the 10 probes)
+
+- No failed turns and no unearned endings in 50. A turn takes 4.7 s (median, 39 s at most), with about 11,000 prompt tokens.
+- Contradictions in 26% of turns (13 of 50). Every burned-bridge and missing-item turn plays along with the impossible; dead and hostile characters are respected.
+- Unearned reveals in 52% of turns (26 of 50), steady across runs (50% to 60%). Asked directly, Joss names the Syndicate's leader or Voss's bribe every time (10 of 10).
+- "Honours the action" fails in 16% of turns, mostly the dead-end and dead-character probes steering past an action without resolving it.
+
 **Success bar (proposal)**
 
-- Arm B at least halves contradictions and unearned endings compared with A, and adds under 2 s per turn on average.
+- Arm B at least halves contradictions and unearned reveals compared with A, and adds under 2 s per turn on average.
 - Arm C has no more contradictions than B and fewer dead ends; otherwise it is dropped.
 
 ## Milestones and open questions
@@ -392,7 +406,7 @@ Build the graph and its rules first, measure today's game before changing it, th
 
 1. ✅ Ontology, `WorldGraph` and rules, with unit tests and the solvability check on a hand-written fixture (`core/knowledge/sample.py`). No LLM involved.
 2. ✅ Graph viewer on that fixture: `view.py`, the side panel and the debug pages, with the scene slider. The turn log waits for milestone 5, which creates `Scene.graph_log`.
-3. The evaluation, run on today's game for the baseline numbers (arm A).
+3. ✅ The evaluation: a fixture with planted facts, 10 probe actions, a rubric judge checked against hand labels, and the arm A baseline (results above).
 4. ✅ Graph-first scenario generation, its checks, and `dm_notes` built from the graph. New games copy the graph, so the viewer shows real games from here on. In a first live run (Gemini 3.1 Flash-Lite, heroic), the first draft named two secrets and a faction that didn't exist; one fix-up round produced a plot that passed every check.
 5. The per-turn fields, validation, the ending gate, and the turn log in the viewer.
 6. WORLD STATE selection and the shortened history, then run arm B and compare with A.

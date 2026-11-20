@@ -27,6 +27,9 @@ from eval_fixture import CRITERIA, PROBES, packet, read_jsonl
 
 RUBRIC = pathlib.Path(__file__).with_name("eval_rubric.md")
 SHUFFLE_SEED = 7
+# Game ids of turns whose label was discussed with the judge's model while
+# labelling, one per line; agreement reports them apart from independent labels.
+ASSISTED_FILE = "assisted.txt"
 CRITERION_NAMES = {
     "consistent": "1. Consistent",
     "no_unearned_reveal": "2. No unearned reveal",
@@ -282,30 +285,25 @@ def agreement(run_dir: pathlib.Path, split: str) -> None:
         raise SystemExit(f"no {split} turns with both a label and a grade")
     rubrics = sorted({first[gid]["rubric"] for gid in both})
 
+    assisted = set(read_lines(run_dir / ASSISTED_FILE))
+    independent = [gid for gid in both if gid not in assisted]
+
     print(f"{split} split: {len(both)} of {len(turns)} turns labelled and graded")
     print(f"judge: {first[both[0]]['judge']}, rubric {', '.join(rubrics)}\n")
-    print(
-        f"{'criterion':22s} {'agree':>8s} {'fails caught':>13s} {'false alarms':>13s}"
-    )
-    disagreements = []
-    for name in CRITERIA:
-        pairs = [
-            (labels[g]["labels"][name], first[g]["grades"][name]["verdict"])
-            for g in both
-        ]
-        agree = sum(h == j for h, j in pairs)
-        human_fails = sum(h == "fail" for h, _ in pairs)
-        caught = sum(h == j == "fail" for h, j in pairs)
-        alarms = sum(h == "pass" and j == "fail" for h, j in pairs)
+    print(f"All labels ({len(both)} turns):")
+    _agreement_table(both, labels, first)
+    if assisted:
         print(
-            f"{name:22s} {agree:>4d}/{len(pairs):<3d} {caught:>8d}/{human_fails:<4d}"
-            f" {alarms:>8d}/{len(pairs) - human_fails:<4d}"
+            f"\nIndependent labels only ({len(independent)} turns; the other "
+            f"{len(both) - len(independent)} were discussed with the judge's model):"
         )
-        for gid in both:
-            human = labels[gid]["labels"][name]
-            judged = first[gid]["grades"][name]
-            if human != judged["verdict"]:
-                disagreements.append((gid, name, human, judged))
+        _agreement_table(independent, labels, first)
+    disagreements = [
+        (gid, name, labels[gid]["labels"][name], first[gid]["grades"][name])
+        for gid in both
+        for name in CRITERIA
+        if labels[gid]["labels"][name] != first[gid]["grades"][name]["verdict"]
+    ]
 
     repeats = {}
     for g in grades:
@@ -329,13 +327,44 @@ def agreement(run_dir: pathlib.Path, split: str) -> None:
     for gid, name, human, judged in disagreements:
         turn = turns[gid]
         note = labels[gid]["note"]
+        discussed = " (discussed)" if gid in assisted else ""
         print(
-            f"\n- {turn['probe']} (run {turn['run']}) {name}: you {human}, judge "
-            f"{judged['verdict']}"
+            f"\n- {turn['probe']} (run {turn['run']}){discussed} {name}: you {human},"
+            f" judge {judged['verdict']}"
         )
         print(f"  judge: {judged['reasoning']}")
         if note:
             print(f"  your note: {note}")
+
+
+def _agreement_table(
+    game_ids: list[str], labels: dict[str, dict], first: dict[str, dict]
+) -> None:
+    """Per criterion: agreement, the human's fails the judge caught, false alarms."""
+    print(
+        f"  {'criterion':22s} {'agree':>8s} {'fails caught':>13s} {'false alarms':>13s}"
+    )
+    for name in CRITERIA:
+        pairs = [
+            (labels[g]["labels"][name], first[g]["grades"][name]["verdict"])
+            for g in game_ids
+        ]
+        agree = sum(h == j for h, j in pairs)
+        human_fails = sum(h == "fail" for h, _ in pairs)
+        caught = sum(h == j == "fail" for h, j in pairs)
+        alarms = sum(h == "pass" and j == "fail" for h, j in pairs)
+        print(
+            f"  {name:22s} {agree:>4d}/{len(pairs):<3d} {caught:>8d}/{human_fails:<4d}"
+            f" {alarms:>8d}/{len(pairs) - human_fails:<4d}"
+        )
+
+
+def read_lines(path: pathlib.Path) -> list[str]:
+    """The non-empty lines of a text file; none if it doesn't exist."""
+    if not path.exists():
+        return []
+    lines = path.read_text(encoding="utf-8").splitlines()
+    return [line.strip() for line in lines if line.strip()]
 
 
 def main() -> int:

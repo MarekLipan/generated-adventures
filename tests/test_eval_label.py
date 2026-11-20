@@ -91,7 +91,7 @@ def test_agreement_counts_caught_fails_and_false_alarms(tmp_path, capsys):
 
     assert "dev split: 4 of 4 turns" in out  # t1 is in the test split
     consistent = next(
-        line for line in out.splitlines() if line.startswith("consistent")
+        line for line in out.splitlines() if line.strip().startswith("consistent")
     )
     # 2 of 4 agree; the judge caught 1 of 2 fails and raised 1 false alarm in 2 passes.
     assert consistent.split() == ["consistent", "2/4", "1/2", "1/2"]

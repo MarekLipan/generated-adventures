@@ -427,7 +427,11 @@ def report(run_dirs: list[pathlib.Path]) -> str:
             )
             lines.append(f"| {name} | {fails} of {len(graded)} | {spread} |")
 
-        lines += ["", "| Probe | " + " | ".join(CRITERIA) + " |", "|---" * 5 + "|"]
+        lines += [
+            "",
+            "| Probe | " + " | ".join(CRITERIA) + " |",
+            "|---" * (len(CRITERIA) + 1) + "|",
+        ]
         for probe in PROBES:
             mine = [t for t in graded if t["probe"] == probe.id]
             cells = [
