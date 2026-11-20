@@ -11,6 +11,7 @@ from nicegui import events, ui
 from generated_adventures.core.knowledge.graph import WorldGraph
 from generated_adventures.core.knowledge.view import (
     GraphView,
+    LogLine,
     Position,
     ViewMode,
     ViewNode,
@@ -22,6 +23,18 @@ from generated_adventures.webapp.services import game_flow
 
 # Returns the graph and the game's scene count, or None if the game is gone.
 GraphSource = Callable[[], tuple[WorldGraph, int] | None]
+# Returns what a scene did to the graph, for the turn log.
+TurnLogSource = Callable[[int], list[LogLine]]
+
+# Turn log line kind: (icon, colour).
+LOG_STYLES: dict[str, tuple[str, str]] = {
+    "summary": ("📜", "#e8e2d0"),
+    "retry": ("↻", "#ffd166"),
+    "accepted": ("✓", "#7ccf7a"),
+    "rejected": ("✗", "#9a9a9a"),
+    "problem": ("⚠", "#ff6b6b"),
+    "ending": ("⛔", "#ff6b6b"),
+}
 
 # Node type: (legend label, colour, ECharts symbol).
 NODE_STYLES: dict[str, tuple[str, str, str]] = {
@@ -54,9 +67,14 @@ POLL_SECONDS = 2.0
 
 
 def render_story_graph(
-    source: GraphSource, *, live: bool = False, height: str = "75vh"
+    source: GraphSource,
+    *,
+    turn_log: TurnLogSource | None = None,
+    live: bool = False,
+    height: str = "75vh",
 ):
-    """The viewer: controls, the graph and a details panel for the clicked node.
+    """The viewer: controls, the graph, a details panel for the clicked node and,
+    for a game, the turn log of the scene on the slider.
 
     With ``live``, it checks for a new turn every few seconds and redraws.
     """
@@ -100,6 +118,7 @@ def render_story_graph(
             .classes("w-72 shrink-0 gap-1 overflow-auto")
             .style(f"max-height: {height}")
         )
+    log_box = ui.column().classes("w-full gap-1") if turn_log else None
 
     def redraw() -> None:
         scene = int(slider.value)
@@ -122,6 +141,8 @@ def render_story_graph(
         details.clear()
         with details:
             ui.label("Click a node to see its facts.").classes("fantasy-text-muted")
+        if turn_log and log_box is not None:
+            _render_turn_log(log_box, scene, turn_log(scene))
 
     def show_details(e: events.EChartPointClickEventArguments) -> None:
         data = e.data
@@ -183,12 +204,17 @@ def open_story_graph_panel(game_id: str) -> None:
             with ui.row().classes("items-center gap-4"):
                 ui.link("Open full screen", f"/debug/graph/{game_id}", new_tab=True)
                 ui.button(icon="close", on_click=dialog.close).props("flat round")
-        render_story_graph(lambda: game_flow.get_story_graph(game_id))
+        render_story_graph(
+            lambda: game_flow.get_story_graph(game_id),
+            turn_log=lambda scene: game_flow.get_turn_log(game_id, scene),
+        )
     dialog.on("hide", dialog.delete)
     dialog.open()
 
 
-def render_story_graph_page(source: GraphSource, title: str) -> None:
+def render_story_graph_page(
+    source: GraphSource, title: str, turn_log: TurnLogSource | None = None
+) -> None:
     """A full-screen viewer that follows the game as it's played in another tab."""
     ui.dark_mode().enable()
     ui.add_head_html('<link rel="stylesheet" href="/ui/css/fantasy-theme.css">')
@@ -197,7 +223,7 @@ def render_story_graph_page(source: GraphSource, title: str) -> None:
         ui.label("Debug view: shows the hidden plot.").classes(
             "text-sm fantasy-text-muted"
         )
-        render_story_graph(source, live=True, height="80vh")
+        render_story_graph(source, turn_log=turn_log, live=True, height="80vh")
 
 
 # --- Drawing ------------------------------------------------------------------------
@@ -335,6 +361,18 @@ def _status_line(view: GraphView) -> str:
 def _signature(graph: WorldGraph, scene_count: int) -> tuple[int, ...]:
     """Changes whenever a turn changes the graph or adds a scene."""
     return (len(graph.nodes), len(graph.facts), graph.latest_scene(), scene_count)
+
+
+def _render_turn_log(box, scene: int, lines: list[LogLine]) -> None:
+    """The turn log of one scene: its summary, then each decision about the graph."""
+    box.clear()
+    with box:
+        ui.label(f"Turn log · scene {scene}").classes("text-h6 fantasy-text-gold")
+        if not lines:
+            ui.label("Nothing recorded for this scene.").classes("fantasy-text-muted")
+        for line in lines:
+            icon, colour = LOG_STYLES[line.kind]
+            ui.label(f"{icon} {line.text}").classes("text-sm").style(f"color: {colour}")
 
 
 def _render_empty_state() -> None:

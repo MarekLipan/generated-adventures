@@ -262,8 +262,8 @@ A debug view that draws the graph live as the game plays. It shows spoilers, so 
 **Turn log** (one entry per scene, next to the graph, from `Scene.graph_log`)
 
 - Changes accepted and rejected, each rejection with its reason.
-- Rules that fired: revealable, stuck, repair requested, ending blocked.
-- The WORLD STATE text sent in that turn's prompt.
+- The scene's summary, what it was asked again for, problems left in it, and a blocked victory.
+- The WORLD STATE text sent in that turn's prompt (milestone 6).
 
 This answers "why did the DM forget X?" at a glance: pick the scene and check whether X was in its context.
 
@@ -408,10 +408,10 @@ Labels belong to saved turns, so a reworded rubric is graded again without new l
 Build the graph and its rules first, measure today's game before changing it, then switch generation over one step at a time.
 
 1. ✅ Ontology, `WorldGraph` and rules, with unit tests and the solvability check on a hand-written fixture (`core/knowledge/sample.py`). No LLM involved.
-2. ✅ Graph viewer on that fixture: `view.py`, the side panel and the debug pages, with the scene slider. The turn log waits for milestone 5, which creates `Scene.graph_log`.
+2. ✅ Graph viewer on that fixture: `view.py`, the side panel and the debug pages, with the scene slider.
 3. ✅ The evaluation: a fixture with planted facts, 10 probe actions, a rubric judge checked against hand labels, and the arm A baseline (results above).
 4. ✅ Graph-first scenario generation, its checks, and `dm_notes` built from the graph. New games copy the graph, so the viewer shows real games from here on. In a first live run (Gemini 3.1 Flash-Lite, heroic), the first draft named two secrets and a faction that didn't exist; one fix-up round produced a plot that passed every check.
-5. The per-turn fields, validation, the ending gate, and the turn log in the viewer.
+5. ✅ The per-turn fields, validation with one retry before rendering, the ending gate, and the turn log in the viewer.
 6. WORLD STATE selection and the shortened history, then run arm B and compare with A.
 7. Bounded plot changes and the repair step, then run arm C and compare with B. Keep them only if they win.
 8. Story map screen for players: the viewer's party view, styled for the game, with NPC portraits as nodes.

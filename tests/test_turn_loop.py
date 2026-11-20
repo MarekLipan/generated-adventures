@@ -147,3 +147,31 @@ async def test_an_unearned_victory_falls_back_to_ongoing(fake_llm, renders, brin
 
     assert scene is not None and scene.game_status == "ongoing"
     assert scene.graph_log is not None and scene.graph_log.ending_blocked
+
+
+async def test_the_viewer_turn_log_tells_the_story_of_a_retried_turn(
+    fake_llm, renders, brinewater
+):
+    from generated_adventures.webapp.services import game_flow
+
+    leak = _scene("Joss whispers: Quell runs it all.", secrets_revealed=[LEADER])
+    fixed = _scene(
+        "Joss points at the docks: watch the ferryman.",
+        clues_found=["Joss saw Maren meet masked men"],
+        summary="Joss pointed the party to Maren.",
+    )
+    _replies(fake_llm, leak, fixed)
+    await game.advance_scene(brinewater.id, "Mira asks Joss who leads them.")
+
+    lines = game_flow.get_turn_log(brinewater.id, 7)
+
+    assert [(line.kind, line.text) for line in lines] == [
+        ("summary", "Joss pointed the party to Maren."),
+        (
+            "retry",
+            f"Asked again for: Secret revealed: {LEADER}: the party hasn't earned it: "
+            "it can only come out after 'Old Maren is the Syndicate's informant'",
+        ),
+        ("accepted", "Clue found: Joss saw Maren meet masked men"),
+    ]
+    assert game_flow.get_turn_log(brinewater.id, 3) == []  # written by hand, no log

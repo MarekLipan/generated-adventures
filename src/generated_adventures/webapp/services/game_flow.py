@@ -14,6 +14,7 @@ from generated_adventures.core import game, game_log, media, persistence, prompt
 from generated_adventures.core.generation import characters, recap, scenarios
 from generated_adventures.core.knowledge import sample
 from generated_adventures.core.knowledge.graph import WorldGraph
+from generated_adventures.core.knowledge.view import LogLine, turn_log_lines
 from generated_adventures.core.models import (
     Character,
     Game,
@@ -222,6 +223,17 @@ def get_story_graph(game_id: str) -> tuple[WorldGraph, int] | None:
     if game_state is None:
         return None
     return game_state.world_graph, len(game_state.scenes)
+
+
+def get_turn_log(game_id: str, scene_id: int) -> list[LogLine]:
+    """What one scene did to a game's story graph, for the viewer's turn log."""
+    game_state = game.get_game_state(game_id) or game.load_game(game_id)
+    if game_state is None:
+        return []
+    scene = next((s for s in game_state.scenes if s.id == scene_id), None)
+    if scene is None:
+        return []
+    return turn_log_lines(scene.summary, scene.graph_log)
 
 
 def get_sample_story_graph() -> tuple[WorldGraph, int]:

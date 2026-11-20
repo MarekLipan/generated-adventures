@@ -13,6 +13,7 @@ from pydantic import BaseModel
 
 from . import rules
 from .graph import Fact, Node, WorldGraph
+from .turns import GraphLog
 
 ViewMode = Literal["dm", "party"]
 Position = tuple[float, float]
@@ -271,4 +272,39 @@ def _details(
             elif fact.object_id == node.id and fact.subject_id in shown:
                 other = graph.nodes[fact.subject_id].name
                 lines.append(f"{other} {_edge_label(fact)} this ({span})")
+    return lines
+
+
+# --- Turn log -----------------------------------------------------------------------
+
+LogKind = Literal["summary", "retry", "accepted", "rejected", "problem", "ending"]
+
+
+class LogLine(BaseModel):
+    kind: LogKind
+    text: str
+
+
+def turn_log_lines(summary: str | None, log: GraphLog | None) -> list[LogLine]:
+    """What one scene did to the graph, as lines for the viewer's turn log."""
+    lines = [LogLine(kind="summary", text=summary)] if summary else []
+    if log is None:
+        return lines
+    lines += [
+        LogLine(kind="retry", text=f"Asked again for: {p}") for p in log.retried_for
+    ]
+    for entry in log.entries:
+        if entry.accepted:
+            lines.append(LogLine(kind="accepted", text=entry.change))
+        else:
+            lines.append(
+                LogLine(kind="rejected", text=f"{entry.change}: {entry.reason}")
+            )
+    lines += [
+        LogLine(kind="problem", text=f"Left in the scene: {v}") for v in log.violations
+    ]
+    if log.ending_blocked:
+        lines.append(
+            LogLine(kind="ending", text="Victory blocked: key secrets are still hidden")
+        )
     return lines

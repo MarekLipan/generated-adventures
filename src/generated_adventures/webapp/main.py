@@ -173,7 +173,9 @@ if settings.STORY_GRAPH_DEBUG:
     def story_graph_page(game_id: str):
         """The story graph viewer for one game, following it as it's played."""
         render_story_graph_page(
-            lambda: game_flow.get_story_graph(game_id), f"Game {game_id[:8]}"
+            lambda: game_flow.get_story_graph(game_id),
+            f"Game {game_id[:8]}",
+            turn_log=lambda scene: game_flow.get_turn_log(game_id, scene),
         )
 
 
