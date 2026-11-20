@@ -18,6 +18,7 @@ from generated_adventures.core.models import (
     Character,
     Game,
     GeneratedArchetype,
+    HeroAge,
     RecapResponse,
     ScenarioTemplate,
     Scene,
@@ -36,6 +37,11 @@ async def get_scenario_pool() -> list[ScenarioTemplate]:
 def scenario_theme_options() -> dict[str, str]:
     """{key: label} genre choices for the scenario picker."""
     return prompts.scenario_theme_options()
+
+
+def hero_age_options() -> dict[str, str]:
+    """{key: label} choices for a hero's apparent age."""
+    return prompts.hero_age_options()
 
 
 def scenario_scale_options() -> dict[str, str]:
@@ -175,6 +181,7 @@ async def generate_hero(
     custom_name: str | None = None,
     gender: str = "unspecified",
     scale: str = "any",
+    age: HeroAge = "unspecified",
 ) -> Character:
     """Generate a single hero (lore + portrait) from a chosen archetype."""
     with game_log.for_game(game_id):
@@ -188,6 +195,7 @@ async def generate_hero(
             photo_path=photo_path,
             custom_name=custom_name,
             gender=gender,
+            age=age,
             avoid_names=_used_names(),
             scale=scale,
         )

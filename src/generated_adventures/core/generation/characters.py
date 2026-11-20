@@ -15,10 +15,12 @@ from ..models import (
     GeneratedArchetype,
     GeneratedArchetypeList,
     GeneratedCharacter,
+    HeroAge,
 )
 from ..prompts import (
     SCENARIO_SCALES,
     avoid_names_section,
+    hero_age,
     setting_only,
 )
 
@@ -135,6 +137,7 @@ async def _generate_hero_lore(
     gender: str = "unspecified",
     avoid_names: list[str] | None = None,
     scale: str = "any",
+    age: HeroAge = "unspecified",
 ) -> GeneratedCharacter:
     """Generate stats + lore for a single hero fitted to scenario and archetype."""
     agent = text_agent(GeneratedCharacter)
@@ -175,6 +178,12 @@ WORLD & SETTING (non-spoiler background):
         if gender and gender != "unspecified"
         else ""
     )
+    age_line = (
+        f"- The hero is {hero_age(age)}. Keep the backstory and appearance "
+        "consistent with that age.\n"
+        if hero_age(age)
+        else ""
+    )
     tier_section = {
         "grounded": (
             "\nPOWER TIER — LEVEL 1 NOVICE (obey strictly):\n"
@@ -206,7 +215,7 @@ Create ONE fully-realized hero for a D&D-style adventure named '{scenario_name}'
 - Archetype: {archetype.name} ({archetype.role})
 - Fantasy: {archetype.hook}
 - Visual concept: {archetype.concept}
-{gender_line}{tier_section}
+{gender_line}{age_line}{tier_section}
 Provide:
 {name_rule}
 - strength, intelligence, agility: Stats between 1-20 that reflect this archetype's role
@@ -240,6 +249,7 @@ async def generate_hero(
     gender: str = "unspecified",
     avoid_names: list[str] | None = None,
     scale: str = "any",
+    age: HeroAge = "unspecified",
 ) -> Character:
     """Generate a single hero (lore + portrait) from a chosen archetype.
 
@@ -282,6 +292,7 @@ async def generate_hero(
         gender,
         avoid_names,
         scale,
+        age,
     )
     portrait_task = asyncio.to_thread(
         generate_hero_portrait_sync,
@@ -293,6 +304,7 @@ async def generate_hero(
         game_dir,
         player_index,
         scale,
+        age,
     )
 
     lore, image_file_path = await asyncio.gather(
@@ -315,6 +327,7 @@ async def generate_hero(
     return Character(
         name=hero_name,
         gender=gender if gender in ("male", "female", "nonbinary") else "unspecified",
+        age=age,
         strength=lore.strength,
         intelligence=lore.intelligence,
         agility=lore.agility,

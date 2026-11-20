@@ -176,8 +176,9 @@ async def create_hero_for_player(
     total_players = game_state.players
     # Photo bytes uploaded for this player (mutable holder shared with the handler).
     photo_holder = {"bytes": None, "suffix": ".jpg", "name": None}
-    # Player-chosen gender for this hero (drives pronouns in the narration).
-    gender_holder = {"value": "male"}
+    # The player's choices for this hero: gender (pronouns in the narration) and
+    # apparent age (the text model never sees the photo, so it would guess).
+    choices = {"gender": "male", "age": "adult"}
 
     available = [a for a in archetypes if a.name not in chosen_archetypes]
 
@@ -247,7 +248,18 @@ async def create_hero_for_player(
                 ui.radio(
                     {"male": "Male", "female": "Female", "nonbinary": "Non-binary"},
                     value="male",
-                ).props("inline color=amber").bind_value(gender_holder, "value")
+                ).props("inline color=amber").bind_value(choices, "gender")
+
+            # --- Apparent age (the story and scene images otherwise guess it) ---
+            with ui.card().classes("w-full mb-6 p-4"):
+                ui.label("⏳ Character Age").classes("text-h6 fantasy-text-gold mb-2")
+                ui.label(
+                    "How old your hero looks, so the story and scene pictures "
+                    "keep them the same age as their portrait."
+                ).classes("text-xs fantasy-text-muted mb-3")
+                ui.radio(game_flow.hero_age_options(), value="adult").props(
+                    "inline color=amber"
+                ).bind_value(choices, "age")
 
             # --- Archetype cards ---
             ui.label("🛡️ Choose an Archetype").classes("text-h5 fantasy-text-gold mb-3")
@@ -277,7 +289,7 @@ async def create_hero_for_player(
                                     chosen_archetypes,
                                     a,
                                     photo_holder,
-                                    gender_holder,
+                                    choices,
                                 )
                             ),
                         ).classes("w-full mt-2")
@@ -292,7 +304,7 @@ async def _do_generate_hero(
     chosen_archetypes: set,
     archetype,
     photo_holder: dict,
-    gender_holder: dict,
+    choices: dict,
     custom_name: str | None = None,
 ):
     """Generate one hero from a chosen archetype and show a confirmation preview."""
@@ -331,7 +343,8 @@ async def _do_generate_hero(
             scenario_details=scenario_details,
             photo_path=photo_path,
             custom_name=custom_name,
-            gender=gender_holder.get("value", "unspecified"),
+            gender=choices.get("gender", "unspecified"),
+            age=choices.get("age", "unspecified"),
             scale=(scenario.scale if scenario else "") or "any",
         )
     except Exception as e:
@@ -351,7 +364,7 @@ async def _do_generate_hero(
                     chosen_archetypes,
                     archetype,
                     photo_holder,
-                    gender_holder,
+                    choices,
                     custom_name,
                 )
             ),
@@ -368,7 +381,7 @@ async def _do_generate_hero(
             chosen_archetypes,
             archetype,
             photo_holder,
-            gender_holder,
+            choices,
             hero,
         )
     except RuntimeError as e:
@@ -387,7 +400,7 @@ def _show_hero_preview(
     chosen_archetypes: set,
     archetype,
     photo_holder: dict,
-    gender_holder: dict,
+    choices: dict,
     hero,
 ):
     """Preview a generated hero with rename / regenerate / confirm controls."""
@@ -449,7 +462,7 @@ def _show_hero_preview(
                                 chosen_archetypes,
                                 archetype,
                                 photo_holder,
-                                gender_holder,
+                                choices,
                                 name_input.value or None,
                             )
                         ),

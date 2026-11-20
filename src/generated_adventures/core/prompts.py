@@ -54,22 +54,50 @@ _PORTRAIT_TIER_CUE = {
 }
 
 
+#: The hero ages a player can pick: key -> (UI label, how prompts describe it).
+HERO_AGES: dict[str, tuple[str, str]] = {
+    "young": ("Young (20s)", "in their twenties"),
+    "adult": ("Adult (30s)", "in their thirties"),
+    "middle-aged": ("Middle-aged (40s-50s)", "in their forties or fifties"),
+    "older": ("Older (60+)", "in their sixties or older"),
+}
+
+
+def hero_age_options() -> dict[str, str]:
+    """{key: label} for the hero age picker."""
+    return {key: label for key, (label, _phrase) in HERO_AGES.items()}
+
+
+def hero_age(age: str) -> str:
+    """How prompts describe a hero's age, e.g. "in their thirties"; "" if unset."""
+    return HERO_AGES.get(age, ("", ""))[1]
+
+
+def hero_look(appearance: str, age: str) -> str:
+    """A hero's visual description with the age first, for scene images."""
+    phrase = hero_age(age)
+    return f"{phrase[0].upper()}{phrase[1:]}. {appearance}" if phrase else appearance
+
+
 def build_hero_portrait_prompt(
     hero_name: str,
     archetype: GeneratedArchetype,
     has_photo: bool,
     scale: str = "any",
+    age: str = "unspecified",
 ) -> str:
     """Build the portrait prompt for a hero, with or without a player photo."""
     tier = _PORTRAIT_TIER_CUE.get(scale, "")
+    phrase = hero_age(age)
+    age_cue = f" The hero is {phrase}." if phrase else ""
     if has_photo:
         return (
             f"Reimagine the person in the reference photograph as {hero_name}, "
-            f"{archetype.concept}{tier} "
+            f"{archetype.concept}{tier}{age_cue} "
             "Keep their facial features, face shape, skin tone and hairstyle clearly "
             f"recognizable so the hero looks like the same person. {_PORTRAIT_HEAD_RULE}"
         )
-    return f"{hero_name}. {archetype.concept}{tier} {_PORTRAIT_HEAD_RULE}"
+    return f"{hero_name}. {archetype.concept}{tier}{age_cue} {_PORTRAIT_HEAD_RULE}"
 
 
 #: Genre/theme steering for scenario generation. Key -> (UI label, prompt steering).

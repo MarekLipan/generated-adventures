@@ -12,6 +12,7 @@ from . import game_log, persistence
 from .generation import scenarios, scenes
 from .knowledge.plot import start_game_graph
 from .models import Asset, Character, Game, ScenarioTemplate, Scene
+from .prompts import hero_look
 
 # In-memory storage for active games, mapping game_id to a Game object.
 games: dict[str, Game] = {}
@@ -90,7 +91,7 @@ def convert_party_characters_to_assets(game_id: str):
                 id=asset_id,
                 name=character.name,
                 type="npc",
-                description=character.appearance,
+                description=hero_look(character.appearance, character.age),
                 image_path=character.image_path,
             )
             game.assets[asset_id] = asset

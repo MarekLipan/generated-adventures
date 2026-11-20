@@ -14,6 +14,7 @@ from generated_adventures.core.shots import SHOTS, ShotName
 GameStatus = Literal["ongoing", "completed", "failed"]
 PromptTypeEnum = Literal["dialogue", "action", "dice_check", "party_choice"]
 DiceType = Literal["d6", "d10"]
+HeroAge = Literal["young", "adult", "middle-aged", "older", "unspecified"]
 
 
 class InventoryItem(BaseModel):
@@ -226,6 +227,11 @@ class Character(BaseModel):
         "unspecified",
         description="Character's gender, so narration uses the correct pronouns. "
         "Player-chosen during hero creation.",
+    )
+    age: HeroAge = Field(
+        "unspecified",
+        description="The hero's apparent age, player-chosen during hero creation. "
+        "The text model never sees a player's photo, so without it scenes guess.",
     )
     strength: int = Field(
         ..., description="Character's strength attribute", ge=0, le=20

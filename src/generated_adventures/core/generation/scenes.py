@@ -30,11 +30,18 @@ from ..prompts import (
     build_scene_generation_prompt_rules,
     format_existing_assets,
     format_existing_locations,
+    hero_age,
     scene_scale_section,
 )
 from ..shots import recent_shots_note
 
 logger = logging.getLogger(__name__)
+
+
+def _age_line(char: Character) -> str:
+    """The character sheet's age line, or nothing when the player didn't set one."""
+    age = hero_age(char.age)
+    return f"- Age: {age}\n" if age else ""
 
 
 def _make_scene(
@@ -391,6 +398,7 @@ async def generate_opening_scene(
         [
             f"**{char.name}**\n"
             f"- Gender: {getattr(char, 'gender', 'unspecified')} (use matching pronouns)\n"
+            f"{_age_line(char)}"
             f"- Stats: Strength {char.strength}, Intelligence {char.intelligence}, Agility {char.agility}\n"
             f"- Health: {char.current_health}/{char.maximum_health}\n"
             f"- Backstory: {char.backstory}\n"
@@ -511,6 +519,7 @@ async def generate_next_scene(
         [
             f"**{char.name}** (Current State Entering Scene {next_id})\n"
             f"- Gender: {getattr(char, 'gender', 'unspecified')} (use matching pronouns)\n"
+            f"{_age_line(char)}"
             f"- Stats: Strength {char.strength}, Intelligence {char.intelligence}, Agility {char.agility}\n"
             f"- Health: {char.current_health}/{char.maximum_health} (this is their CURRENT health, don't subtract from it again)\n"
             f"- Backstory: {char.backstory}\n"
