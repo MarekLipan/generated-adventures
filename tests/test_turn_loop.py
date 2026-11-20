@@ -175,3 +175,18 @@ async def test_the_viewer_turn_log_tells_the_story_of_a_retried_turn(
         ("accepted", "Clue found: Joss saw Maren meet masked men"),
     ]
     assert game_flow.get_turn_log(brinewater.id, 3) == []  # written by hand, no log
+
+
+async def test_a_failed_retry_keeps_the_first_scene_and_drops_its_leak(
+    fake_llm, renders, brinewater
+):
+    leak = _scene("Joss whispers: Quell runs it all.", secrets_revealed=[LEADER])
+    replies = [leak.model_dump_json()] + ['{"scene_text": "and hope, and hope'] * 3
+    fake_llm(lambda: ModelResponse(parts=[TextPart(replies.pop(0))]))
+
+    scene = await game.advance_scene(brinewater.id, "Mira asks Joss who leads them.")
+
+    assert scene is not None and scene.text == "Joss whispers: Quell runs it all."
+    assert scene.graph_log is not None and scene.graph_log.violations  # left in it
+    assert brinewater.world_graph.nodes["leader"].discovered_in_scene is None
+    assert renders == [7]

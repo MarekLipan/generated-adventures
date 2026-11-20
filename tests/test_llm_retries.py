@@ -133,3 +133,11 @@ async def test_a_turn_records_its_action_with_its_scene(fixture_game, monkeypatc
     assert fixture_game.player_actions[-1] == action
     assert len(fixture_game.player_actions) == len(fixture_game.scenes) - 1
     assert seen["conversation_history"][-1]["player_action"] == action
+
+
+async def test_every_unusable_attempt_is_written_to_the_game_log(isolated_logs):
+    call, _ = _flaky([UnexpectedModelBehavior("cut off")])
+    await llm.call_with_retries(call)
+    log = (isolated_logs / "no-game.log").read_text(encoding="utf-8")
+    assert "Text model: no usable reply" in log
+    assert "1 of 3" in log

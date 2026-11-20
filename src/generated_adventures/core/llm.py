@@ -181,16 +181,21 @@ async def call_with_retries(func: Callable, *args, **kwargs) -> Any:
             delay *= RETRY_BACKOFF
         except (UnexpectedModelBehavior, TimeoutError) as e:
             unusable += 1
-            if unusable >= MAX_ATTEMPTS:
-                raise GenerationError(
-                    f"The text model returned no usable reply {unusable} times "
-                    "in a row."
-                ) from e
             problem = (
                 f"no reply within {REQUEST_TIMEOUT}s"
                 if isinstance(e, TimeoutError)
                 else str(e)
             )
+            # A cancelled call never reaches LoggedModel, so say so here.
+            game_log.record(
+                "Text model: no usable reply",
+                {"attempt": f"{unusable} of {MAX_ATTEMPTS}", "problem": problem},
+            )
+            if unusable >= MAX_ATTEMPTS:
+                raise GenerationError(
+                    f"The text model returned no usable reply {unusable} times "
+                    "in a row."
+                ) from e
             logger.warning(
                 f"Unusable reply ({unusable}/{MAX_ATTEMPTS}), asking again: {problem}"
             )

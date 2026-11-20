@@ -7,7 +7,7 @@ from collections.abc import Callable
 from ..character_updates import apply_character_updates, format_inventory
 from ..image_backends import ImageGenerator
 from ..knowledge.turns import GraphLog, TurnReport
-from ..llm import call_with_retries, text_agent
+from ..llm import GenerationError, call_with_retries, text_agent
 from ..media import (
     ASSET_DIR,
     frame_subjects,
@@ -268,12 +268,17 @@ async def _run_scene(
     problems = review(_report(generated, existing_locations)) if review else []
     if problems:
         logger.info(f"Scene {scene_id} broke the plot rules, asking again: {problems}")
-        result = await call_with_retries(
-            agent.run,
-            build_scene_correction(problems),
-            message_history=result.all_messages(),
-        )
-        generated = result.output
+        try:
+            retry = await call_with_retries(
+                agent.run,
+                build_scene_correction(problems),
+                message_history=result.all_messages(),
+            )
+            generated = retry.output
+        except GenerationError as e:
+            # The first scene is still playable: keep it, and let the game drop the
+            # graph changes it wasn't allowed to make.
+            logger.warning(f"Scene {scene_id} retry failed, keeping the first: {e}")
 
     # Log generated scene details
     logger.info(f"=== {label} Scene Generated (Scene {scene_id}) ===")

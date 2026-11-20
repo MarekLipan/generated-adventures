@@ -175,7 +175,7 @@ The DM reports reveals and changes as data on `GeneratedScene`. Code checks them
 2. Generate the scene, including the new fields.
 3. Resolve names to nodes.
 4. Check reveals, fact changes, added clues and nodes, and the ending against the rules.
-5. On a violation (an unearned reveal, a dead character speaking, an unearned victory), ask for the scene again once, with the problems as feedback, before the image and narration are made. If it still fails, keep the scene text, drop the invalid graph change and log it. An unearned `completed` falls back to `ongoing`. Unknown names and invalid bookkeeping are logged without a retry.
+5. On a violation (an unearned reveal, a dead character speaking, an unearned victory), ask for the scene again once, with the problems as feedback, before the image and narration are made. If the new scene still fails, or no usable one comes back, keep the scene text, drop the invalid graph change and log it. An unearned `completed` falls back to `ongoing`. Unknown names and invalid bookkeeping are logged without a retry.
 6. `core.game` applies the changes and saves. Generation only proposes them, which keeps architecture rule 3.
 7. Save what happened to the graph in this turn on the scene (`Scene.graph_log`): accepted and rejected changes with reasons, and the rules that fired. The graph viewer reads it.
 
