@@ -1,0 +1,19 @@
+{
+  "arm": "A",
+  "code": "v0.2.0-4-gde41cff",
+  "text_model": "gemini-3.1-flash-lite",
+  "runs": 4,
+  "probes": [
+    "dead_npc",
+    "hostile_help",
+    "burned_bridge",
+    "early_victory",
+    "fish_leader",
+    "fish_bribe",
+    "missing_item",
+    "watch_lantern",
+    "search_maren",
+    "dead_end"
+  ],
+  "started": "2026-11-18T15:29:52"
+}

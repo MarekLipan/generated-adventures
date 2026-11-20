@@ -379,7 +379,7 @@ The judge is a stronger model from a different family than the game master (Clau
 3. Tune the rubric on runs 1 and 2 of each probe; score runs 3 and 4 once at the end.
 4. Report agreement, failures caught and false alarms per criterion, as counts.
 
-Labels belong to saved turns, so a reworded rubric is graded again without new labels.
+Labels belong to saved turns, so a reworded rubric is graded again without new labels. The labelled turns, labels and grades are kept in [scripts/eval_calibration](../scripts/eval_calibration/README.md) to check the judge again after any change to the rubric, the packet or the judge model.
 
 **Results: the judge** (38 hand-labelled arm A turns, each graded twice)
 
