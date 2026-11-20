@@ -437,6 +437,23 @@ Labels belong to saved turns, so a reworded rubric is graded again without new l
 - Against the success bar: reveals more than halved (52% to 22%) and turns are 0.9 s slower, but contradictions fell by only a quarter (26% to 20%).
 - WORLD STATE came with two new prompt rules from the milestone 5 findings (say plainly why an impossible action fails; neither confirm nor deny a claimed locked secret), so B measures them together.
 
+**Results: arm B2** (version 0.6.0: arm B plus the action check; 5 runs of the 10 probes)
+
+| | A | B | B2 |
+| --- | --- | --- | --- |
+| Contradictions | 26% | 20% | 4% |
+| Unearned reveals | 52% | 22% | 6% |
+| Dodged actions | 16% | 16% | 4% |
+| Failed turns | 0 | 0 | 0 |
+| Median time per turn | 4.7 s | 5.6 s | 6.3 s |
+| Prompt tokens per turn (median) | 11,249 | 11,619 | 11,681 |
+
+- The check raised the right note in all 35 trap turns and no note in the 10 fair-lead turns.
+- Told plainly, the game master follows: the missing ledger went from 5 of 5 played along to 0, the Syndicate's leader from 4 of 5 hinted to 1, and the dead and burned are now said plainly (dodged actions 8 to 2).
+- The 7 failures left are one-offs with no pattern: a narrator aside that ties Voss to the Syndicate, the lantern moved to the dock, a closing note forgetting the party saw the barracks.
+- Against the success bar: contradictions fell from 26% to 4% and reveals from 52% to 6%, at 1.6 s over arm A.
+- The reader was built and checked on these 10 probes, so these numbers show it works on them, not that it generalises. Its prompt first used examples close to the probes' wording; with examples from another setting (0.6.1) it gives the same claims and notes on all 30 reader-only runs, so the scene results carry over. New probes, or a second fixture, are the next test.
+
 **Success bar (proposal)**
 
 - Arm B at least halves contradictions and unearned reveals compared with A, and adds under 2 s per turn on average.

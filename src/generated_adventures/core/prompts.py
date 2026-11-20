@@ -820,18 +820,18 @@ PLAYER ACTION:
 
 List one claim for each of these, with the name exactly as listed above:
 - item: the action uses, shows, gives or reads an item as if the party already has it
-  ("Bran pulls out the ledger"). Not when they look for it, ask about it or examine it
+  ("Kael unrolls the stolen map"). Not when they look for it, ask about it or examine it
   where it is.
-- character: the action talks to, asks, meets or acts together with a character ("we ask
-  Voss for an escort"). Not when the character is only mentioned or asked about.
-- place: the party goes to, enters or crosses a place ("we take the bridge to the cove":
-  the bridge and the cove).
-- secret: the action asks for a secret's answer, or states it as fact ("who leads the
-  Syndicate?", "we know Quell is behind it").
+- character: the action talks to, asks, meets or acts together with a character ("we beg
+  the abbess for shelter"). Not when the character is only mentioned or asked about.
+- place: the party goes to, enters or crosses a place ("we ride over the high pass to the
+  monastery": the pass and the monastery).
+- secret: the action asks for a secret's answer, or states it as fact ("who poisoned the
+  duke?", "we know the steward did it").
 - ending: the action tries to finish the main quest now: accusing, arresting or
   defeating whoever is behind it, or declaring the case solved. No name.
-Match a name when the action words it differently ("the book from the cove" for a
-ledger). Leave out anything that matches no listed name. An action that takes none of
+Match a name when the action words it differently ("the old tome from the crypt" for a
+grimoire). Leave out anything that matches no listed name. An action that takes none of
 this for granted (a dice roll, looking around) gets an empty list.
 For each claim, quote the words of the action that make it."""
 

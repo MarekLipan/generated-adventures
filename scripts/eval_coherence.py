@@ -494,9 +494,9 @@ def action_check_table(played: list[dict]) -> list[str]:
     for probe in PROBES:
         mine = [t for t in played if t["probe"] == probe.id]
         verdicts = [catch_verdict(probe, t.get("action_notes", [])) for t in mine]
-        raised: dict[str, int] = {}
+        raised: dict[str, int] = {}  # turns with at least one note of a kind
         for t in mine:
-            for kind in t.get("action_notes", []):
+            for kind in set(t.get("action_notes", [])):
                 raised[kind] = raised.get(kind, 0) + 1
         notes = ", ".join(f"{k} {n}/{len(mine)}" for k, n in raised.items()) or "none"
         if probe.catch:
