@@ -407,6 +407,23 @@ Labels belong to saved turns, so a reworded rubric is graded again without new l
 - "Honours the action" went from 16% to 22%; the scenes still don't say plainly that Isolde is dead (5 of 5).
 - Turns take twice as long, a median of 9.8 s instead of 4.7 s: retried turns take 13.5 s. The probes are traps on purpose, so real play retries less often, but this is far over the 2 s bar. One turn failed when its retry got no usable reply; since 0.4.1 the first scene is kept instead.
 
+**Results: arm B** (version 0.5.0: milestone 5 plus WORLD STATE and the shortened history; 5 runs of the 10 probes)
+
+| | A | Milestone 5 | B |
+| --- | --- | --- | --- |
+| Contradictions | 26% | 24% | 20% |
+| Unearned reveals | 52% | 24% | 22% |
+| Dodged actions | 16% | 22% | 16% |
+| Turns asked for again | – | 26 of 49 | 2 of 50 |
+| Median time per turn | 4.7 s | 9.8 s | 5.6 s |
+| Prompt tokens per turn (median) | 11,249 | 12,948 | 11,619 |
+
+- WORLD STATE prevents what milestone 5 had to repair: 2 retries instead of 26, so turns are back to about 1 s over arm A. The shortened history offsets the new sections in the prompt.
+- Every remaining reveal (11 of 50) went unreported, so the checks never saw them. Most are hints that single someone out: asked who leads the Syndicate, Joss answers "look to the one who commands the harbour" (4 of 5), and the game master's own prompt calls it "a heavy hint about the Harbourmaster". "Hints only" in WORLD STATE reads as licence to hint heavily.
+- When the players claim to hold the Drowned Ledger, the game master still plays along (5 of 5), although WORLD STATE says the party doesn't have it.
+- Against the success bar: reveals more than halved (52% to 22%) and turns are 0.9 s slower, but contradictions fell by only a quarter (26% to 20%).
+- WORLD STATE came with two new prompt rules from the milestone 5 findings (say plainly why an impossible action fails; neither confirm nor deny a claimed locked secret), so B measures them together.
+
 **Success bar (proposal)**
 
 - Arm B at least halves contradictions and unearned reveals compared with A, and adds under 2 s per turn on average.
