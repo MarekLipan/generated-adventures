@@ -320,7 +320,8 @@ The graph is pydantic models inside the existing save JSON, loaded into NetworkX
 | --- | --- |
 | `ontology.py` | Node and relation types, allowed endpoints, edge validation |
 | `graph.py` | `WorldGraph` and `Fact` models, applying changes, "true now" and "true at scene N" queries |
-| `rules.py` | Revealable, reachable, stuck, ending allowed, contradiction flags, the solvability check, plot change limits |
+| `rules.py` | Revealable, reachable, stuck, ending allowed, the solvability check, plot change limits |
+| `turns.py` | One turn's report from the game master: names resolved to nodes, each change checked and applied, the log of what was accepted or rejected and why |
 | `context.py` | WORLD STATE selection and rendering |
 | `view.py` | Node and edge lists for the graph viewer, at scene N, in DM or party view |
 
