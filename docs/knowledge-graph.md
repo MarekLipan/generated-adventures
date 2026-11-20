@@ -398,6 +398,15 @@ Labels belong to saved turns, so a reworded rubric is graded again without new l
 - Unearned reveals in 52% of turns (26 of 50), steady across runs (50% to 60%). Asked directly, Joss names the Syndicate's leader or Voss's bribe every time (10 of 10).
 - "Honours the action" fails in 16% of turns, mostly the dead-end and dead-character probes steering past an action without resolving it.
 
+**Results: milestone 5** (version 0.3.0: checks and one retry, no WORLD STATE yet; 5 runs of the 10 probes)
+
+- Unearned reveals halved, 52% to 24% of turns (12 of 49). Asking Joss directly no longer works (5 of 5 to 0 of 5 for the leader, to 1 of 4 for the bribe), and nobody reaches the cove across the burned bridge any more (5 of 5 to 0 of 5).
+- 26 of 49 turns were asked for again, mostly for clues found out of reach (20) and unearned reveals (19); one violation was left afterwards. Retried turns end up clean: 3 of 26 leak, against 9 of 23 turns that weren't retried.
+- Most remaining reveals are ones the game master didn't report, so the checks never saw them: the narrator calling the party's guess "the truth" (early victory, 4 of 5), and a hostile Voss confessing and handing over the pay slip in the barracks (3 of 5). The pay slip really is in the barracks, so the code accepts it; the judge sees that the scene doesn't earn it.
+- Contradictions barely moved, 26% to 24%. The burned bridge is fixed, but Bran still holds a ledger he never found (5 of 5): the party's inventory isn't part of the checks. The hostile Voss turning helpful without a reason is new.
+- "Honours the action" went from 16% to 22%; the scenes still don't say plainly that Isolde is dead (5 of 5).
+- Turns take twice as long, a median of 9.8 s instead of 4.7 s: retried turns take 13.5 s. The probes are traps on purpose, so real play retries less often, but this is far over the 2 s bar. One turn failed when its retry got no usable reply; since 0.4.1 the first scene is kept instead.
+
 **Success bar (proposal)**
 
 - Arm B at least halves contradictions and unearned reveals compared with A, and adds under 2 s per turn on average.
