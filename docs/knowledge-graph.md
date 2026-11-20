@@ -263,7 +263,7 @@ A debug view that draws the graph live as the game plays. It shows spoilers, so 
 
 - Changes accepted and rejected, each rejection with its reason.
 - The scene's summary, what it was asked again for, problems left in it, and a blocked victory.
-- The WORLD STATE text sent in that turn's prompt (milestone 6).
+- The WORLD STATE text sent in that turn's prompt.
 
 This answers "why did the DM forget X?" at a glance: pick the scene and check whether X was in its context.
 
@@ -299,11 +299,11 @@ Unfound clue here: a torn manifest (found via Customs House).
 
 **History**
 
-The last 3 scenes stay verbatim and older scenes shrink to their one-line `summary`. Today the prompt carries every scene in full.
+The last 3 scenes stay verbatim and older scenes shrink to their one-line `summary`, which the game master writes with each scene. Scenes without one, from older saves, stay in full.
 
 **Start simple**
 
-While graphs are small, the first version can send every fact that is still true, filtered only by secret state. Selection switches on when the evaluation or graph size calls for it. Each scene stores the ids of the facts it was given, so "why did the DM forget X?" can be answered from the save.
+**Now** (`core/knowledge/context.py`): every fact that is still true, with each secret marked revealed, may be revealed now, or locked and why, and unfound clues split into within reach and out of reach. Selection switches on when the evaluation or graph size calls for it. It replaces the plot part of the DM notes in the scene prompt, which describe the plot as it was written before play: the prompt keeps only their setting and main quest. Each scene saves the WORLD STATE it was given (`Scene.world_state`), and the viewer's turn log shows it, so "why did the DM forget X?" can be answered from the save.
 
 ## Storage and architecture
 

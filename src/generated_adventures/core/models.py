@@ -392,6 +392,9 @@ class Scene(BaseModel):
         None, description="How this scene's illustration was framed (see core/shots.py)"
     )
     summary: str | None = Field(None, description="One sentence on what happened")
+    world_state: str | None = Field(
+        None, description="The WORLD STATE the scene was written from"
+    )
     report: TurnReport | None = Field(
         None, description="What the game master reported this scene changed"
     )
@@ -753,7 +756,7 @@ class GeneratedScene(BaseModel):
     )
     clues_found: list[str] = Field(
         default_factory=list,
-        description="Exact names of the clues (from SECRETS AND CLUES) the party "
+        description="Exact names of the clues (from WORLD STATE) the party "
         "discovers in THIS scene.",
     )
     secrets_revealed: list[str] = Field(

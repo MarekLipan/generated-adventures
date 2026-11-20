@@ -277,7 +277,9 @@ def _details(
 
 # --- Turn log -----------------------------------------------------------------------
 
-LogKind = Literal["summary", "retry", "accepted", "rejected", "problem", "ending"]
+LogKind = Literal[
+    "summary", "retry", "accepted", "rejected", "problem", "ending", "context"
+]
 
 
 class LogLine(BaseModel):
@@ -285,11 +287,15 @@ class LogLine(BaseModel):
     text: str
 
 
-def turn_log_lines(summary: str | None, log: GraphLog | None) -> list[LogLine]:
-    """What one scene did to the graph, as lines for the viewer's turn log."""
+def turn_log_lines(
+    summary: str | None, log: GraphLog | None, world_state: str | None = None
+) -> list[LogLine]:
+    """What one scene did to the graph, as lines for the viewer's turn log, ending
+    with the WORLD STATE the scene was written from."""
     lines = [LogLine(kind="summary", text=summary)] if summary else []
+    context = [LogLine(kind="context", text=world_state)] if world_state else []
     if log is None:
-        return lines
+        return lines + context
     lines += [
         LogLine(kind="retry", text=f"Asked again for: {p}") for p in log.retried_for
     ]
@@ -307,4 +313,4 @@ def turn_log_lines(summary: str | None, log: GraphLog | None) -> list[LogLine]:
         lines.append(
             LogLine(kind="ending", text="Victory blocked: key secrets are still hidden")
         )
-    return lines
+    return lines + context

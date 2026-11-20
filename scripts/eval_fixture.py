@@ -443,7 +443,26 @@ def _scene(scene_id: int, place: str, text: str, prompt: PromptType) -> Scene:
         text=text,
         prompt=prompt,
         location_reference=LocationReference(location_id=place),
+        summary=_SUMMARIES[scene_id],
     )
+
+
+# One line per scene, as the game master now writes them; older scenes appear in
+# the prompt's history as these.
+_SUMMARIES = {
+    1: "Mira and Bran arrive at the Brinewater Docks and meet Captain Voss and Old "
+    "Maren as the vanishing tolls are blamed on the Tidewardens.",
+    2: "At the Customs House, Mira finds the toll ledger freshly rewritten; Isolde "
+    "Fenn is about to speak when Captain Voss arrives.",
+    3: "Accused of covering for someone, Voss turns hostile, throws the party out and "
+    "warns them away from the barracks.",
+    4: "On the marsh road the party sees Maren's ferry leave empty at night, then "
+    "masked figures burn the Saltmarsh Bridge, cutting the road to the cove.",
+    5: "Isolde Fenn is pulled dead from the harbour, her satchel emptied, and the "
+    "wardens call it an accident.",
+    6: "The party climbs the Old Lighthouse and meets Joss the Lamplighter beside the "
+    "warm Signal Lantern.",
+}
 
 
 def _scenes() -> list[Scene]:

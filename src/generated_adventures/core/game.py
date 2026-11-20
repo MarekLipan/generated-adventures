@@ -11,9 +11,10 @@ from datetime import datetime
 from . import game_log, persistence
 from .generation import scenarios, scenes
 from .knowledge import turns
+from .knowledge.context import world_state
 from .knowledge.plot import start_game_graph
 from .models import Asset, Character, Game, ScenarioTemplate, Scene
-from .prompts import hero_look
+from .prompts import hero_look, scene_story_context
 
 # In-memory storage for active games, mapping game_id to a Game object.
 games: dict[str, Game] = {}
@@ -135,6 +136,9 @@ async def generate_opening_scene(game_id: str):
             graph=game.world_graph,
         )
 
+    # The plot as it stands before the opening scene.
+    state = world_state(game.world_graph, OPENING_SCENE_ID - 1)
+
     # Generate the very first scene for the players (and get updated character states, assets, and locations)
     (
         opening_scene,
@@ -144,7 +148,7 @@ async def generate_opening_scene(game_id: str):
     ) = await scenes.generate_opening_scene(
         game_id,
         scenario.name,
-        scenario.dm_notes,
+        scene_story_context(scenario.dm_notes, state),
         game.characters,
         game.assets,
         game.locations,
@@ -153,6 +157,7 @@ async def generate_opening_scene(game_id: str):
         scale=scenario.scale or "any",
         review=_review(game, OPENING_SCENE_ID),
     )
+    opening_scene.world_state = state or None
     _apply_turn(game, opening_scene)
     game.scenes.append(opening_scene)
     game.characters = updated_characters  # Update character states
@@ -215,6 +220,7 @@ async def advance_scene(game_id: str, player_action: str | None) -> Scene | None
                 "scene_text": scene.text,
                 "prompt": scene.prompt,
                 "shot": scene.shot,
+                "summary": scene.summary,
                 "player_action": actions[i] if i < len(actions) else None,
             }
         )
@@ -224,6 +230,9 @@ async def advance_scene(game_id: str, player_action: str | None) -> Scene | None
     if not scenario:
         return None
 
+    # The story graph as it stands after the last scene.
+    state = world_state(game_state.world_graph, last_id)
+
     (
         next_scene,
         updated_characters,
@@ -232,7 +241,7 @@ async def advance_scene(game_id: str, player_action: str | None) -> Scene | None
     ) = await scenes.generate_next_scene(
         game_id=game_id,
         scenario_name=scenario.name,
-        scenario_details=scenario.dm_notes,
+        scenario_details=scene_story_context(scenario.dm_notes, state),
         characters=game_state.characters,
         last_scene_id=last_id,
         player_action=player_action,
@@ -244,6 +253,7 @@ async def advance_scene(game_id: str, player_action: str | None) -> Scene | None
         review=_review(game_state, last_id + 1),
     )
     game_state.player_actions = actions
+    next_scene.world_state = state or None
     _apply_turn(game_state, next_scene)
     game_state.scenes.append(next_scene)
     game_state.characters = updated_characters  # Update character states

@@ -40,6 +40,9 @@ from ..shots import recent_shots_note
 
 logger = logging.getLogger(__name__)
 
+# Scenes shown in full in the prompt's history; older ones shrink to their summary.
+HISTORY_IN_FULL = 3
+
 # Checks a scene's report against the plot; returns the problems players would read.
 Review = Callable[[TurnReport], list[str]]
 
@@ -577,11 +580,19 @@ async def generate_next_scene(
         ]
     )
 
-    # Build complete conversation history showing the full exchange between DM and players
+    # The conversation so far: the last few scenes in full, older ones as their
+    # one-line summaries (WORLD STATE carries the facts they established).
     history_context = ""
     if conversation_history:
         history_parts = []
-        for entry in conversation_history:
+        summarised_before = len(conversation_history) - HISTORY_IN_FULL
+        for i, entry in enumerate(conversation_history):
+            if i < summarised_before and entry.get("summary"):
+                part = f"**Scene {entry['scene_id']} (summary):** {entry['summary']}"
+                if entry.get("player_action"):
+                    part += f"\n**Player responded:** {entry['player_action']}"
+                history_parts.append(part)
+                continue
             scene_part = f"**Scene {entry['scene_id']}:**\n{entry['scene_text']}"
 
             # Add the prompt that was given to the player
@@ -616,7 +627,7 @@ async def generate_next_scene(
 
             history_parts.append(scene_part)
 
-        history_context = "FULL CONVERSATION HISTORY:\n\n" + "\n\n---\n\n".join(
+        history_context = "CONVERSATION HISTORY:\n\n" + "\n\n---\n\n".join(
             history_parts
         )
 

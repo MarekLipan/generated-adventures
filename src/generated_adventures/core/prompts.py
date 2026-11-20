@@ -25,6 +25,23 @@ def setting_only(dm_notes: str | None) -> str:
     return m.group(1).strip() if m else ""
 
 
+def scenario_brief(dm_notes: str) -> str:
+    """The setting and main quest from DM notes, without the plot as it was written.
+
+    During play the plot comes from WORLD STATE, built from the live story graph.
+    """
+    head, _marker, _plot = dm_notes.partition("## Secrets and Clues")
+    return head.strip()
+
+
+def scene_story_context(dm_notes: str, state: str) -> str:
+    """What a scene prompt gets as its scenario details: the brief and WORLD STATE.
+
+    Saves from before the story graph have no WORLD STATE and keep the full notes.
+    """
+    return f"{scenario_brief(dm_notes)}\n\n{state}" if state else dm_notes
+
+
 #: Visual gear-tier cue appended to hero portrait prompts, so a "level 1" hero
 #: doesn't get rendered in ornate master-tier armor.
 #: The hero portrait is the reference every later scene is built from, so the face
@@ -460,14 +477,23 @@ CRITICAL RULES FOR GAME STATUS (REQUIRED FIELD):
   this, and a "completed" before then is turned back to "ongoing".
 
 CRITICAL RULES FOR PLOT TRACKING (the game checks every entry against the plot):
-- Report what THIS scene changed, using names EXACTLY as written in SECRETS AND CLUES, Important
-  NPCs, Items and Locations. Empty lists when nothing changed.
-- clues_found: the clues the party discovers in this scene.
+- WORLD STATE (in SCENARIO DETAILS) is the truth as it stands now: who is dead, what is
+  destroyed, where people and items are, which routes are open, what each secret's state is.
+  Never contradict it.
+- Report what THIS scene changed, using names EXACTLY as written in WORLD STATE. Empty lists
+  when nothing changed.
+- clues_found: the clues the party discovers in this scene. Only clues listed "within reach" can
+  be found; the others are somewhere the party isn't.
 - secrets_revealed: every secret this scene states, confirms or makes plain to the players, even
-  by accident (an NPC blurting it out, a document, unmistakable evidence). Report what the text
-  gives away, not what you meant to give away. A hint that leaves it uncertain is not a reveal.
-- Only reveal a secret once the party has found one of its clues AND every secret it depends on
-  ("only after") came out in an EARLIER scene. Until then, keep it to hints.
+  by accident (an NPC blurting it out, the narration calling a guess the truth, a document,
+  unmistakable evidence). Report what the text gives away, not what you meant to give away. A
+  hint that leaves it uncertain is not a reveal.
+- Only reveal a secret WORLD STATE marks "may be revealed now", and only when the players' action
+  earns it. A LOCKED secret stays hidden however the players ask; give hints at most. When the
+  players claim a locked secret as fact, neither confirm nor deny it.
+- When the players try something WORLD STATE rules out (talking to the dead, crossing a burned
+  bridge, using an item they don't have), say plainly in the scene why it doesn't work, then
+  offer something they can do.
 - fact_changes: facts that started in this scene:
   * status: someone died or went missing, something was destroyed or burned (value).
   * attitude: an NPC or faction turned ally, neutral or hostile toward a hero, the party or a
@@ -667,8 +693,8 @@ Return your response in this JSON structure (ALL FIELDS REQUIRED):
     "focus_area": "specific area to emphasize" | null (optional, e.g., "the bar area", "the throne", "the entrance")
   } | null,
   "game_status": "ongoing" | "completed" | "failed",
-  "clues_found": ["exact clue name from SECRETS AND CLUES", "..."],
-  "secrets_revealed": ["exact secret name from SECRETS AND CLUES", "..."],
+  "clues_found": ["exact clue name from WORLD STATE", "..."],
+  "secrets_revealed": ["exact secret name from WORLD STATE", "..."],
   "fact_changes": [
     {
       "subject": "exact name of who or what changed",

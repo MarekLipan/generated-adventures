@@ -34,6 +34,7 @@ LOG_STYLES: dict[str, tuple[str, str]] = {
     "rejected": ("✗", "#9a9a9a"),
     "problem": ("⚠", "#ff6b6b"),
     "ending": ("⛔", "#ff6b6b"),
+    "context": ("🗺️", "#e8e2d0"),
 }
 
 # Node type: (legend label, colour, ECharts symbol).
@@ -372,6 +373,10 @@ def _render_turn_log(box, scene: int, lines: list[LogLine]) -> None:
             ui.label("Nothing recorded for this scene.").classes("fantasy-text-muted")
         for line in lines:
             icon, colour = LOG_STYLES[line.kind]
+            if line.kind == "context":
+                with ui.expansion(f"{icon} WORLD STATE given to the game master"):
+                    ui.label(line.text).classes("text-xs font-mono whitespace-pre-wrap")
+                continue
             ui.label(f"{icon} {line.text}").classes("text-sm").style(f"color: {colour}")
 
 

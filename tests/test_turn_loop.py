@@ -165,7 +165,9 @@ async def test_the_viewer_turn_log_tells_the_story_of_a_retried_turn(
 
     lines = game_flow.get_turn_log(brinewater.id, 7)
 
-    assert [(line.kind, line.text) for line in lines] == [
+    assert lines[-1].kind == "context"
+    assert lines[-1].text.startswith("WORLD STATE after scene 6")
+    assert [(line.kind, line.text) for line in lines[:-1]] == [
         ("summary", "Joss pointed the party to Maren."),
         (
             "retry",
@@ -174,7 +176,10 @@ async def test_the_viewer_turn_log_tells_the_story_of_a_retried_turn(
         ),
         ("accepted", "Clue found: Joss saw Maren meet masked men"),
     ]
-    assert game_flow.get_turn_log(brinewater.id, 3) == []  # written by hand, no log
+    # Written by hand: a summary, but no log and no WORLD STATE.
+    assert [line.kind for line in game_flow.get_turn_log(brinewater.id, 3)] == [
+        "summary"
+    ]
 
 
 async def test_a_failed_retry_keeps_the_first_scene_and_drops_its_leak(
@@ -190,3 +195,27 @@ async def test_a_failed_retry_keeps_the_first_scene_and_drops_its_leak(
     assert scene.graph_log is not None and scene.graph_log.violations  # left in it
     assert brinewater.world_graph.nodes["leader"].discovered_in_scene is None
     assert renders == [7]
+
+
+async def test_the_prompt_has_world_state_and_a_shortened_history(
+    fake_llm, renders, brinewater
+):
+    prompts = _replies(fake_llm, _scene("Joss trims the wick."))
+
+    scene = await game.advance_scene(brinewater.id, "We ask Joss about the lantern.")
+
+    prompt = prompts[0]
+    assert "WORLD STATE after scene 6" in prompt
+    assert "Isolde Fenn: DEAD since scene 5" in prompt
+    assert "## Main Quest" in prompt
+    assert "## Secrets and Clues" not in prompt  # the plot as written before play
+    # Scenes 1-3 as one-line summaries, the last three in full.
+    assert (
+        "**Scene 1 (summary):** Mira and Bran arrive at the Brinewater Docks" in prompt
+    )
+    assert "**Scene 3 (summary):**" in prompt
+    assert "**Scene 4 (summary):**" not in prompt
+    assert "Fog rolls off the marsh" not in prompt  # scene 1's full text
+    assert "The spiral stair of the Old Lighthouse" in prompt  # scene 6's
+    assert scene is not None and scene.world_state is not None
+    assert scene.world_state.startswith("WORLD STATE after scene 6")
