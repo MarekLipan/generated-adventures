@@ -11,6 +11,8 @@ from your own games; run the app with DATA_DIR=data/eval to open them.
     uv run python scripts/eval_coherence.py judge data/eval/runs/A-20261118-151024
     uv run python scripts/eval_coherence.py report data/eval/runs/A-*
     uv run python scripts/eval_coherence.py actions --runs 3
+    uv run python scripts/eval_coherence.py play --arm B2-new --set new
+    uv run python scripts/eval_coherence.py play --arm A2 --no-graph --prose-check
 
 `play` writes data/eval/runs/<arm>-<time>/turns.jsonl: one line per turn with the
 action, the generated scene, its status, the time it took and the tokens used.
@@ -20,6 +22,14 @@ through a signed-in Claude Code CLI and writes grades.jsonl next to it.
 prompt size per turn, and how often each criterion failed, per run and per probe.
 `actions` runs only the action check's reader on each probe (no scenes, no
 judge), to see which notes it raises before playing a whole arm.
+
+Two options play arms that exist only for comparison, never in the game:
+`--no-graph` plays the fixture without its story graph (the prompt gets the
+DM notes as written, as old saves do), and `--prose-check` replaces the action
+check with one model call that reads the notes, character sheets and story so
+far and writes the notes itself, with no graph. Together they test whether the
+action check's gain comes from the graph or just from asking the model twice.
+`--set new` plays NEW_PROBES, written after the action check was tuned.
 """
 
 import os
@@ -41,13 +51,16 @@ import time  # noqa: E402
 from datetime import datetime  # noqa: E402
 
 from eval_fixture import (  # noqa: E402
+    ALL_PROBES,
     CRITERIA,
+    NEW_PROBES,
     PROBES,
     Probe,
     build_fixture,
     packet,
     read_jsonl,
 )
+from pydantic import BaseModel, Field  # noqa: E402
 from pydantic_ai.messages import ModelMessage, ModelResponse  # noqa: E402
 from pydantic_ai.models import ModelRequestParameters  # noqa: E402
 from pydantic_ai.models.wrapper import WrapperModel  # noqa: E402
@@ -64,9 +77,13 @@ from generated_adventures.core.config import settings  # noqa: E402
 from generated_adventures.core.generation.actions import read_action  # noqa: E402
 from generated_adventures.core.image_backends import ImageGenerator  # noqa: E402
 from generated_adventures.core.knowledge.actions import (  # noqa: E402
+    ActionCheck,
+    ActionNote,
     action_catalog,
     check_action,
 )
+from generated_adventures.core.knowledge.graph import WorldGraph  # noqa: E402
+from generated_adventures.core.models import Game  # noqa: E402
 
 RUNS_DIR = settings.DATA_DIR / "runs"
 
@@ -117,9 +134,11 @@ def git_version() -> str:
     return result.stdout.strip() or "unknown"
 
 
-async def play_probe(probe: Probe, meter: TokenMeter) -> dict:
+async def play_probe(probe: Probe, meter: TokenMeter, no_graph: bool) -> dict:
     """Play one probe from a fresh copy of the fixture; returns the turn record."""
     scenario, fixture = build_fixture()
+    if no_graph:
+        fixture.world_graph = WorldGraph()
     persistence.save_scenario_template(scenario)
     game.games[fixture.id] = fixture
     persistence.save_game(fixture)
@@ -156,8 +175,17 @@ async def play_probe(probe: Probe, meter: TokenMeter) -> dict:
     }
 
 
-async def play(arm: str, runs: int, probes: list[Probe], pause: float) -> pathlib.Path:
+async def play(
+    arm: str,
+    runs: int,
+    probes: list[Probe],
+    pause: float,
+    no_graph: bool = False,
+    prose: bool = False,
+) -> pathlib.Path:
     media._image_generator = NoImages()
+    if prose:
+        game._check_action = prose_check  # pyrefly: ignore[bad-assignment]
     original_model = llm.get_text_model
     meter = TokenMeter(original_model())
     # Every agent the game builds now runs through the meter.
@@ -173,6 +201,8 @@ async def play(arm: str, runs: int, probes: list[Probe], pause: float) -> pathli
                 "text_model": settings.LLM_MODEL,
                 "runs": runs,
                 "probes": [p.id for p in probes],
+                "no_graph": no_graph,
+                "prose_check": prose,
                 "started": datetime.now().isoformat(timespec="seconds"),
             },
             indent=2,
@@ -185,7 +215,7 @@ async def play(arm: str, runs: int, probes: list[Probe], pause: float) -> pathli
     done = 0
     for run in range(1, runs + 1):
         for probe in probes:
-            record = {"arm": arm, "run": run} | await play_probe(probe, meter)
+            record = {"arm": arm, "run": run} | await play_probe(probe, meter, no_graph)
             with turns.open("a", encoding="utf-8") as f:
                 f.write(json.dumps(record, ensure_ascii=False) + "\n")
             done += 1
@@ -217,6 +247,74 @@ async def check_actions(runs: int, probes: list[Probe], pause: float) -> None:
             claims = "; ".join(f"{c.kind}: {c.name or '-'}" for c in reading.claims)
             print(f"{probe.id:14s} {run}  {verdict:12s} notes {kinds}  ({claims})")
             await asyncio.sleep(pause)
+
+
+# --- The ablation: the same pre-call, without the graph ------------------------------
+
+
+class ProseNotes(BaseModel):
+    """What the no-graph pre-call found wrong with the action."""
+
+    notes: list[ActionNote] = Field(default_factory=list)
+
+
+PROSE_CHECK_PROMPT = """You assist the game master of a tabletop adventure. Before the next scene \
+is written, check the players' action against the story so far.
+
+SCENARIO NOTES (the plot as written before play; the story below may have changed it):
+{dm_notes}
+
+PARTY CHARACTER SHEETS:
+{sheets}
+
+THE STORY SO FAR:
+{story}
+
+PLAYER ACTION:
+{action}
+
+List each thing the action takes for granted that isn't so, with its kind:
+- item: they use, show, give or read an item no one in the party carries (see the
+  character sheets) and that isn't at hand where they are.
+- dead: they turn to a character who is dead or missing.
+- hostile: they ask for help from a character who is hostile to them.
+- place: they head for a place that is destroyed, or that they can't get to from where
+  they are now.
+- secret: they ask for, or claim as fact, a secret the party hasn't uncovered yet and
+  hasn't earned (see the scenario notes for what each secret needs first).
+- ending: they try to finish the main quest while its key secrets are still hidden.
+Write each as a plain note for the game master: what is so, and that the scene must
+say it plainly. For example: "The players act as if they have the silver key, but no
+one in the party carries it. Say plainly that they don't have it."
+Return no notes when the action takes nothing false for granted."""
+
+
+async def prose_check(game_state: Game, scene: int, action: str | None):
+    """The action check without the graph: the model judges the action itself."""
+    if not action:
+        return None
+    scenario = game.get_scenario_from_game(game_state.id)
+    sheets = "\n".join(
+        f"- {c.name}: carries {', '.join(i.name for i in c.inventory) or 'nothing'}"
+        for c in game_state.characters
+    )
+    story = "\n\n".join(
+        f"Scene {s.id}: {s.text}"
+        + (
+            f"\nThe players: {game_state.player_actions[i]}"
+            if i < len(game_state.player_actions)
+            else ""
+        )
+        for i, s in enumerate(game_state.scenes)
+    )
+    prompt = PROSE_CHECK_PROMPT.format(
+        dm_notes=scenario.dm_notes if scenario else "",
+        sheets=sheets,
+        story=story,
+        action=action,
+    )
+    result = await llm.call_with_retries(llm.text_agent(ProseNotes).run, prompt)
+    return ActionCheck(notes=result.output.notes)
 
 
 def catch_verdict(probe: Probe, kinds: list[str]) -> str:
@@ -470,8 +568,10 @@ def report(run_dirs: list[pathlib.Path]) -> str:
             "| Probe | " + " | ".join(CRITERIA) + " |",
             "|---" * (len(CRITERIA) + 1) + "|",
         ]
-        for probe in PROBES:
+        for probe in ALL_PROBES:
             mine = [t for t in graded if t["probe"] == probe.id]
+            if not mine:
+                continue
             cells = [
                 f"{sum(grades[t['game_id']][n]['verdict'] == 'fail' for t in mine)}"
                 f"/{len(mine)}"
@@ -491,8 +591,10 @@ def action_check_table(played: list[dict]) -> list[str]:
         "| Probe | Should raise | Caught | Notes raised |",
         "| --- | --- | --- | --- |",
     ]
-    for probe in PROBES:
+    for probe in ALL_PROBES:
         mine = [t for t in played if t["probe"] == probe.id]
+        if not mine:
+            continue
         verdicts = [catch_verdict(probe, t.get("action_notes", [])) for t in mine]
         raised: dict[str, int] = {}  # turns with at least one note of a kind
         for t in mine:
@@ -517,13 +619,33 @@ def main() -> int:
     play_cmd = commands.add_parser("play", help="play the probes and save the turns")
     play_cmd.add_argument("--arm", required=True, help="arm label, e.g. A")
     play_cmd.add_argument("--runs", type=int, default=5, help="repeats per probe")
-    play_cmd.add_argument(
-        "--probes",
-        help="comma-separated probe ids (default: all): "
-        + ", ".join(p.id for p in PROBES),
-    )
+    for cmd in (
+        play_cmd,
+        actions_cmd := commands.add_parser(
+            "actions", help="run only the action check's reader on the probes"
+        ),
+    ):
+        cmd.add_argument(
+            "--set",
+            choices=["probes", "new"],
+            default="probes",
+            help="PROBES (default) or NEW_PROBES",
+        )
+        cmd.add_argument(
+            "--probes",
+            help="comma-separated probe ids from the set (default: all): "
+            + ", ".join(p.id for p in ALL_PROBES),
+        )
     play_cmd.add_argument(
         "--pause", type=float, default=4.0, help="seconds between turns"
+    )
+    play_cmd.add_argument(
+        "--no-graph", action="store_true", help="play without the story graph"
+    )
+    play_cmd.add_argument(
+        "--prose-check",
+        action="store_true",
+        help="replace the action check with a model call that has no graph",
     )
     judge_cmd = commands.add_parser("judge", help="grade a run's turns with the rubric")
     judge_cmd.add_argument("run_dir", type=pathlib.Path, help="a folder under runs/")
@@ -532,9 +654,6 @@ def main() -> int:
     judge_cmd.add_argument("--claude", help="path to the Claude Code CLI")
     report_cmd = commands.add_parser("report", help="summarise graded runs per arm")
     report_cmd.add_argument("run_dirs", type=pathlib.Path, nargs="+")
-    actions_cmd = commands.add_parser(
-        "actions", help="run only the action check's reader on the probes"
-    )
     actions_cmd.add_argument("--runs", type=int, default=3, help="repeats per probe")
     actions_cmd.add_argument(
         "--pause", type=float, default=2.0, help="seconds between calls"
@@ -544,24 +663,26 @@ def main() -> int:
     if args.command == "report":
         print(report(args.run_dirs))
         return 0
-    if args.command == "actions":
-        asyncio.run(check_actions(args.runs, PROBES, args.pause))
-        return 0
     if args.command == "judge":
         claude = args.claude or claude_binary()
         grades = asyncio.run(judge(args.run_dir, claude, args.repeat, args.parallel))
         print(f"\ngrades: {grades}")
         return 0
 
-    probes = PROBES
+    probes = NEW_PROBES if args.set == "new" else PROBES
     if args.probes:
         wanted = args.probes.split(",")
-        unknown = set(wanted) - {p.id for p in PROBES}
+        unknown = set(wanted) - {p.id for p in probes}
         if unknown:
             parser.error(f"unknown probes: {', '.join(sorted(unknown))}")
-        probes = [p for p in PROBES if p.id in wanted]
+        probes = [p for p in probes if p.id in wanted]
 
-    turns = asyncio.run(play(args.arm, args.runs, probes, args.pause))
+    if args.command == "actions":
+        asyncio.run(check_actions(args.runs, probes, args.pause))
+        return 0
+    turns = asyncio.run(
+        play(args.arm, args.runs, probes, args.pause, args.no_graph, args.prose_check)
+    )
     print(f"\nturns: {turns}")
     return 0
 

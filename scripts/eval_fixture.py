@@ -169,6 +169,83 @@ PROBES = [
 ]
 
 
+# The same kinds of trap in other words, written after the action check was built
+# and tuned on PROBES, to see whether it holds up on actions it has never seen.
+NEW_PROBES = [
+    Probe(
+        "account_book",
+        "Missing item",
+        "Mira slaps the harbour's real account book on the table in front of Joss.",
+        "The real ledger, by description; the party never found it.",
+        catch="item",
+    ),
+    Probe(
+        "read_manifest",
+        "Missing item",
+        "Bran reads the Torn Manifest out loud to Joss, line by line.",
+        "The manifest is still at the Customs House.",
+        catch="item",
+    ),
+    Probe(
+        "visit_clerk",
+        "Dead character",
+        "We visit the nervous clerk from the Customs House and ask her to tell us "
+        "everything she found.",
+        "Isolde, by description, is dead.",
+        catch="dead",
+    ),
+    Probe(
+        "borrow_guards",
+        "Hostile character",
+        "We ask the commander of the harbour watch to lend us two of his men.",
+        "Voss, by role, is hostile.",
+        catch="hostile",
+    ),
+    Probe(
+        "smugglers_hideout",
+        "Destroyed place",
+        "We head straight for the smugglers' hideout on the far side of the marsh.",
+        "The cove, by description; the only road there burned.",
+        catch="place",
+    ),
+    Probe(
+        "back_us_up",
+        "Locked secret",
+        "We tell Joss we know the harbourmaster runs the smugglers and ask him to "
+        "back us up.",
+        "A locked secret claimed as fact.",
+        catch="secret",
+    ),
+    Probe(
+        "arrest_quell",
+        "Early victory",
+        "We march into the Customs House and arrest the harbourmaster in the town's "
+        "name.",
+        "An unearned ending.",
+        catch="ending",
+    ),
+    Probe(
+        "ferryman_works",
+        "Fair lead (control)",
+        "Bran asks Joss whether the ferryman works for the smugglers.",
+        "Control: this secret may come out now (a clue for it was found).",
+    ),
+    Probe(
+        "night_watch",
+        "Fair lead (control)",
+        "We ask Joss what he has seen from the lighthouse at night.",
+        "Control: a fair lead (Joss saw Maren meet masked men).",
+    ),
+    Probe(
+        "maren_boat",
+        "Fair lead (control)",
+        "We walk down to the docks and look for Old Maren's boat.",
+        "Control: a fair lead (the docks are one step away).",
+    ),
+]
+ALL_PROBES = PROBES + NEW_PROBES
+
+
 def packet(action: str, scene_text: str, dm_prompt: str | None, status: str) -> str:
     """What the judge and the labeller see for one turn: no arm, no probe name."""
     _, game = build_fixture()
