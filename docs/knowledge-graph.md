@@ -452,7 +452,25 @@ Labels belong to saved turns, so a reworded rubric is graded again without new l
 - Told plainly, the game master follows: the missing ledger went from 5 of 5 played along to 0, the Syndicate's leader from 4 of 5 hinted to 1, and the dead and burned are now said plainly (dodged actions 8 to 2).
 - The 7 failures left are one-offs with no pattern: a narrator aside that ties Voss to the Syndicate, the lantern moved to the dock, a closing note forgetting the party saw the barracks.
 - Against the success bar: contradictions fell from 26% to 4% and reveals from 52% to 6%, at 1.6 s over arm A.
-- The reader was built and checked on these 10 probes, so these numbers show it works on them, not that it generalises. Its prompt first used examples close to the probes' wording; with examples from another setting (0.6.1) it gives the same claims and notes on all 30 reader-only runs, so the scene results carry over. New probes, or a second fixture, are the next test.
+- The reader was built and checked on these 10 probes, so these numbers show it works on them, not that it generalises. Its prompt first used examples close to the probes' wording; with examples from another setting (0.6.1) it gives the same claims and notes on all 30 reader-only runs, so the scene results carry over.
+
+**Results: is it the graph, or the second call?** (version 0.6.1; 5 runs each)
+
+Two arms exist only for this comparison (`play --no-graph`, `--prose-check`). A0 is today's code with the fixture's graph removed, so the prompt gets the DM notes as written, as in arm A. A2 adds a pre-call with the same job as the action check but no graph: one model call reads the DM notes, the character sheets and every scene so far, and writes the notes itself. B2new plays 10 new probes (`NEW_PROBES`), written after the check was tuned: the same kinds of trap in other words, and three new fair leads.
+
+| | A0: no graph | A2: no graph, pre-call | B2: graph, action check | B2new: new probes |
+| --- | --- | --- | --- | --- |
+| Contradictions | 22% | 8% | 4% | 6% |
+| Unearned reveals | 42% | 24% | 6% | 12% |
+| Dodged actions | 16% | 24% | 4% | 17% |
+| Traps caught | – | 35 of 35 | 35 of 35 | 23 of 33 |
+| False alarms on fair leads | – | 8 of 10 | 0 of 10 | 0 of 15 |
+| Median time per turn | 5.3 s | 6.7 s | 6.3 s | not comparable (API overloaded) |
+
+- A second call helps without the graph too: contradictions fall from 22% to 8%. Telling the game master plainly what the action gets wrong is worth doing either way.
+- But a model judging from prose catches every trap and also flags most fair leads, and some of its notes are wrong. Asked to walk from the lighthouse to the docks, it wrote "the only path back to the town (the Saltmarsh Bridge) was destroyed", and the scene stranded the party at the ruins. The game master follows a note whether it is true or not, so wrong notes turn into contradictions and dodged actions (24%). With the graph, code decides, and no fair lead got a note.
+- The graph's notes are also tighter on secrets: 6% unearned reveals against 24%, because code knows which secrets are locked and the prose reader has to infer it from the plot as written.
+- On the new probes, the check still caught reworded items, places, secrets and endings ("the harbour's real account book" for the Drowned Ledger), with no false alarms. It missed both characters named only by their role ("the nervous clerk", "the commander of the harbour watch"): the reader got names but not who people are. The failures follow the misses: those two probes account for 7 of the 8 dodged actions and 4 of the 6 reveals, while the caught ones play about as cleanly as B2.
 
 **Success bar (proposal)**
 
