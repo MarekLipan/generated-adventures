@@ -324,8 +324,6 @@ def _node_data(node: ViewNode, position: Position) -> dict:
         name = ("✝ " if node.status == "dead" else "✕ ") + name
     if node.party_here:
         name = "📍 " + name
-    if node.improvised:
-        name += " ✦"
     return {
         "id": node.id,
         "name": name,

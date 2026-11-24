@@ -304,7 +304,7 @@ def test_layout_keeps_known_nodes_in_place():
     g = sample_graph()
     first = layout(g)
     assert set(first) == {n.id for n in g.nodes.values() if n.type != "hero"}
-    g.add_node(Node(id="new", type="npc", name="Newcomer", origin="improvised"))
+    g.add_node(Node(id="new", type="npc", name="Newcomer"))
     g.relate("new", "located_in", "docks", scene=7)
     second = layout(g, first)
     assert all(second[n] == pytest.approx(first[n]) for n in first)

@@ -80,7 +80,6 @@ class ViewNode(BaseModel):
     discovered: bool
     revealable: bool
     key: bool
-    improvised: bool
     changed: bool
     party_here: bool
     details: list[str]
@@ -142,7 +141,6 @@ def build_view(
             discovered=node.discovered_at(scene),
             revealable=mode == "dm" and node.id in revealable,
             key=node.key,
-            improvised=node.origin == "improvised",
             # For the party, only what it found: a fact it didn't see is no news.
             changed=_changed(graph, node, scene)
             if mode == "dm"
@@ -435,8 +433,6 @@ def _details(
         lines.append(f"Hidden: {node.hidden_note}")
     if node.aliases:
         lines.append("Also called: " + ", ".join(node.aliases))
-    if node.origin == "improvised":
-        lines.append(f"Improvised in scene {node.added_in_scene}")
     if node.type != "hero":
         lines.append(
             f"Discovered in scene {node.discovered_in_scene}"

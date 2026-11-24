@@ -7,8 +7,6 @@ new one (``since_scene``), so the graph answers both "what is true now" and
 Every query takes ``scene``: an int asks about that scene, None asks about now.
 """
 
-from typing import Literal
-
 import networkx as nx
 from pydantic import BaseModel, Field
 
@@ -20,8 +18,6 @@ from .ontology import (
     edge_error,
     value_error,
 )
-
-Origin = Literal["scenario", "improvised"]
 
 
 class GraphError(ValueError):
@@ -43,7 +39,6 @@ class Node(BaseModel):
     opening: bool = Field(
         False, description="Locations only: where the adventure starts"
     )
-    origin: Origin = "scenario"
     added_in_scene: int = 0
     discovered_in_scene: int | None = Field(
         None,
