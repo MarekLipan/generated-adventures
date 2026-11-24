@@ -943,7 +943,13 @@ PLAYER_ASKS = {
 
 
 def build_player_prompt(
-    hero_name: str, sheet: str, setting: str, story: str, prompt: PromptType
+    hero_name: str,
+    sheet: str,
+    companions: str,
+    setting: str,
+    story_map: str,
+    story: str,
+    prompt: PromptType,
 ) -> str:
     """An AI companion's turn: what a player sees at the table, and how to play."""
     ask = PLAYER_ASKS.get(prompt.type, PLAYER_ASKS["action"]).format(
@@ -957,8 +963,14 @@ master runs the story and the world; you decide only what {hero_name} does or sa
 YOUR HERO:
 {sheet}
 
+THE REST OF THE PARTY:
+{companions or "No one: you travel alone."}
+
 THE SETTING:
 {setting or "Not described."}
+
+THE STORY MAP (the places, people and clues the party has found):
+{story_map}
 
 THE STORY SO FAR (what the players have seen):
 {story or "The adventure is just beginning."}
@@ -970,8 +982,7 @@ How to play:
 - Stay in character: act as {hero_name}'s personality, backstory, skills and gear suggest.
 - Act only for {hero_name}. Don't decide for the other heroes, and don't say how it turns
   out: the game master does.
-- Use only what your hero knows: the story above and the story map. Don't invent facts
+- Use only what your hero knows: the story and the story map above. Don't invent facts
   about the world or its people.
-- Keep the story moving: follow leads, question people, try things. Look at the story
-  map when you need to recall places, people or clues, and at the party's sheets when
-  another hero's skills or gear could help."""
+- Keep the story moving: follow leads from the story map, question people, try things,
+  and use what the party's skills and gear are good for."""

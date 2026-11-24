@@ -24,18 +24,27 @@ def table(monkeypatch):
     return scenario, saved
 
 
-def _agent(monkeypatch, answer: str, use_tools: bool = True) -> list[str]:
+def _agent(
+    monkeypatch, answer: str, use_tools: bool = True, offered: list | None = None
+) -> list[str]:
     """A fake model that calls every tool it is given once, then answers.
-    Returns everything it was sent: prompts and tool results."""
+    Returns everything it was sent: prompts and tool results. ``offered``
+    collects the names of the tools it was given."""
     received: list[str] = []
 
     def model(messages, info):
+        if offered is not None:
+            offered.extend(t.name for t in info.function_tools)
         for message in messages:
             for part in message.parts:
                 if isinstance(getattr(part, "content", None), str):
                     received.append(part.content)
-        if use_tools and not any(
-            isinstance(p, ToolReturnPart) for m in messages for p in m.parts
+        if (
+            use_tools
+            and info.function_tools
+            and not any(
+                isinstance(p, ToolReturnPart) for m in messages for p in m.parts
+            )
         ):
             return ModelResponse(
                 parts=[ToolCallPart(t.name, {}) for t in info.function_tools]
@@ -67,7 +76,7 @@ async def test_an_ai_companion_never_sees_the_plot(table, monkeypatch):
     assert move == "I ask Joss who keeps the lighthouse log."
     seen = "\n".join(received)
     assert "Brinewater is a fog-bound harbour town" in seen  # the setting
-    assert "Signal Lantern" in seen  # the story map, through its tool
+    assert "Signal Lantern" in seen  # the story map
     assert "Bran Holt" in seen and "Mira Quill" in seen  # the party's sheets
     graph = saved.world_graph
     for node in graph.nodes.values():
@@ -77,6 +86,23 @@ async def test_an_ai_companion_never_sees_the_plot(table, monkeypatch):
             assert node.name not in seen, node.name
     assert "## Secrets" not in seen and "WORLD STATE" not in seen
     assert scenario.dm_notes not in seen
+
+
+async def test_only_a_dice_check_gives_the_agent_a_tool(table, monkeypatch):
+    _, saved = table
+    offered: list[str] = []
+    _agent(monkeypatch, "I ask Joss about the lantern.", offered=offered)
+    await game.ai_move(saved.id, "Bran Holt")
+    assert offered == []  # what it needs every turn is in the prompt
+
+    saved.scenes[-1].prompt = PromptType(
+        type="dice_check",
+        dice_type="d6",
+        target_character="Bran Holt",
+        prompt_text="Bran, roll to climb the wet rocks.",
+    )
+    await game.ai_move(saved.id, "Bran Holt")
+    assert set(offered) == {"roll_dice"}
 
 
 async def test_the_game_keeps_the_roll_not_what_the_agent_claims(table, monkeypatch):

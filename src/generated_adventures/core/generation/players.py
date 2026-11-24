@@ -1,13 +1,13 @@
 """AI companions: an agent plays one hero, as a player at the table would.
 
-It sees what the players see: the setting, the scenes so far and its own
-character sheet. Its tools give it the party's story map (only what the party
-has found, see core.knowledge.view), the party's character sheets and, on a dice
-check, a die to roll. It never gets the DM notes, WORLD STATE or anything the
-party hasn't found, so it plays without knowing the plot.
+Its prompt holds what the players see every turn: the setting, the scenes so
+far, the party's character sheets and the party's story map (only what the party
+has found, see core.knowledge.view). It never gets the DM notes, WORLD STATE or
+anything the party hasn't found, so it plays without knowing the plot.
 
-The game keeps the die's result: whatever the agent writes after rolling, its
-move on a dice check is the number the tool rolled.
+Its one tool is a die, because a model can't roll fairly by writing a number. The
+game keeps the die's result: whatever the agent writes after rolling, its move on
+a dice check is the number the tool rolled.
 """
 
 import logging
@@ -51,17 +51,7 @@ async def decide_move(
 ) -> str:
     """The hero's move, in the form a human player would enter it."""
     rolls: list[int] = []
-
-    def look_at_story_map() -> str:
-        """The places the party has reached, the people it has met, and the clues
-        and truths it has found. Use it to recall leads before deciding."""
-        return story_map
-
-    def read_party_sheets() -> str:
-        """Every hero's character sheet: stats, health, skills and inventory."""
-        return "\n\n".join(character_sheet(c) for c in party)
-
-    tools: list[Callable[[], object]] = [look_at_story_map, read_party_sheets]
+    tools: list[Callable[[], int]] = []
     die = prompt.dice_type or "d10"
     if prompt.type == "dice_check":
 
@@ -78,7 +68,9 @@ async def decide_move(
         build_player_prompt(
             hero_name=hero.name,
             sheet=character_sheet(hero),
+            companions="\n\n".join(character_sheet(c) for c in party if c is not hero),
             setting=setting,
+            story_map=story_map,
             story=story_so_far(scenes, actions),
             prompt=prompt,
         ),
