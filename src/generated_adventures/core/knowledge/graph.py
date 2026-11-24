@@ -7,7 +7,6 @@ new one (``since_scene``), so the graph answers both "what is true now" and
 Every query takes ``scene``: an int asks about that scene, None asks about now.
 """
 
-import networkx as nx
 from pydantic import BaseModel, Field
 
 from .ontology import (
@@ -237,24 +236,6 @@ class WorldGraph(BaseModel):
             if node.discovered_in_scene is not None:
                 scenes.append(node.discovered_in_scene)
         return max(scenes)
-
-    def to_networkx(self, scene: int | None = None) -> nx.MultiDiGraph:
-        """The graph as it was at ``scene``, for traversals and analysis."""
-        graph = nx.MultiDiGraph()
-        for node in self.nodes.values():
-            if node.exists_at(scene):
-                graph.add_node(node.id, type=node.type, name=node.name)
-        for fact in self.facts_at(scene):
-            target = fact.object_id
-            if target is not None and target in graph and fact.subject_id in graph:
-                graph.add_edge(
-                    fact.subject_id,
-                    target,
-                    key=fact.relation,
-                    relation=fact.relation,
-                    value=fact.value,
-                )
-        return graph
 
     def _replaced_by(self, fact: Fact) -> list[Fact]:
         """Open facts that ``fact`` supersedes, e.g. an NPC's previous location."""

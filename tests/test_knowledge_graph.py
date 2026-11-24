@@ -101,11 +101,11 @@ def test_end_rejects_a_fact_ending_before_it_starts():
         g.end(fact, scene=3)
 
 
-def test_to_networkx_reflects_the_scene():
+def test_an_ended_route_is_closed_from_that_scene():
     g = small_graph()
     g.end(g.edges("connected_to")[0], scene=2)
-    assert g.to_networkx(scene=1).has_edge("inn", "mill")
-    assert not g.to_networkx(scene=2).has_edge("inn", "mill")
+    assert g.targets("inn", "connected_to", scene=1) == ["mill"]
+    assert g.targets("inn", "connected_to", scene=2) == []
 
 
 # --- Rules ----------------------------------------------------------------------------------
