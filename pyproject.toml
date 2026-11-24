@@ -1,6 +1,6 @@
 [project]
 name = "generated-adventures"
-version = "0.7.1"
+version = "0.7.2"
 description = "A tabletop-style adventure game where an LLM runs the story, local diffusion models paint the scenes, and a local voice narrates."
 readme = "README.md"
 license = "Apache-2.0"
@@ -16,7 +16,7 @@ dependencies = [
     "numpy>=2.3",
     "Pillow>=10.5.0",
     "pydantic>=2.0",
-    "pydantic-ai>=0.6.2",
+    "pydantic-ai>=2.71",
     "pydantic-settings>=2.0",
     "reportlab>=4.0.0",
     "uvicorn>=0.35.0",

@@ -7,8 +7,7 @@ recorded without its scene.
 
 import pytest
 from eval_fixture import build_fixture
-from google.genai.errors import ClientError, ServerError
-from pydantic_ai.exceptions import UnexpectedModelBehavior
+from pydantic_ai.exceptions import ModelHTTPError, UnexpectedModelBehavior
 from pydantic_ai.messages import ModelResponse, TextPart
 
 from generated_adventures.core import game, llm, persistence
@@ -61,14 +60,14 @@ async def test_a_hung_request_is_cut_off_and_asked_again(monkeypatch):
 
 async def test_a_busy_api_is_retried_but_a_bad_request_is_not(monkeypatch):
     monkeypatch.setattr(llm, "RETRY_DELAY", 0)
-    busy = ClientError(429, {"error": {"message": "slow down", "status": "RATE"}})
+    busy = ModelHTTPError(429, "gemini-test", {"message": "slow down"})
     call, calls = _flaky([busy, busy])
     assert await llm.call_with_retries(call) == "done"
     assert len(calls) == 3
 
-    bad = ClientError(400, {"error": {"message": "bad", "status": "INVALID"}})
+    bad = ModelHTTPError(400, "gemini-test", {"message": "bad"})
     call, calls = _flaky([bad])
-    with pytest.raises(ClientError):
+    with pytest.raises(ModelHTTPError):
         await llm.call_with_retries(call)
     assert len(calls) == 1
 
@@ -76,9 +75,7 @@ async def test_a_busy_api_is_retried_but_a_bad_request_is_not(monkeypatch):
 async def test_an_api_that_stays_busy_says_so_and_counts_every_try(monkeypatch):
     monkeypatch.setattr(llm, "RETRY_DELAY", 0)
     monkeypatch.setattr(llm.settings, "LLM_MODEL", "gemini-test")
-    overloaded: Exception = ServerError(
-        503, {"error": {"message": "high demand", "status": "UNAVAILABLE"}}
-    )
+    overloaded: Exception = ModelHTTPError(503, "gemini-test", {"message": "busy"})
     hung: Exception = UnexpectedModelBehavior("nothing usable")
     # Like the outage of 2026-11-24: five 503s, and one try with nothing usable.
     call, calls = _flaky([overloaded] * 3 + [hung] + [overloaded] * 2)

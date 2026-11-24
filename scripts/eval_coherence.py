@@ -126,7 +126,7 @@ class TokenMeter(WrapperModel):
             messages, model_settings, model_request_parameters
         )
         usage = response.usage
-        self.calls.append((usage.request_tokens or 0, usage.response_tokens or 0))
+        self.calls.append((usage.input_tokens or 0, usage.output_tokens or 0))
         return response
 
 

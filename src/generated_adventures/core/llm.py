@@ -3,12 +3,11 @@
 import asyncio
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any
 
-from google.genai.errors import ClientError, ServerError
 from pydantic_ai import Agent, NativeOutput
-from pydantic_ai.exceptions import UnexpectedModelBehavior
+from pydantic_ai.exceptions import ModelHTTPError, UnexpectedModelBehavior
 from pydantic_ai.messages import ModelMessage, ModelResponse
 from pydantic_ai.models import ModelRequestParameters
 from pydantic_ai.models.google import GoogleModel
@@ -39,10 +38,10 @@ def get_text_model():
         )
 
     # OpenAI-compatible local servers (Ollama, llama.cpp, LM Studio).
-    from pydantic_ai.models.openai import OpenAIModel
+    from pydantic_ai.models.openai import OpenAIChatModel
     from pydantic_ai.providers.openai import OpenAIProvider
 
-    return OpenAIModel(
+    return OpenAIChatModel(
         settings.LLM_MODEL,
         provider=OpenAIProvider(
             base_url=settings.LLM_BASE_URL, api_key=settings.LLM_API_KEY
@@ -50,16 +49,13 @@ def get_text_model():
     )
 
 
-def text_agent(output_type):
+def text_agent(output_type, tools: Sequence[Callable] = ()):
     """Build a text Agent using the configured model with NATIVE structured output.
 
-    We use NativeOutput (the provider's native JSON-schema response) instead of
-    the default tool-calling output. Gemini 3 requires an encrypted
-    `thought_signature` to be echoed back on any function-call turn; pydantic-ai's
-    validation-retry re-sends the structured-output tool call without it, which
-    Gemini rejects with a 400 ("missing thought_signature in functionCall parts").
-    Native JSON output produces no function-call parts, so it sidesteps the issue
-    entirely — and works the same way for the local OpenAI-compatible backends.
+    The reply is the provider's native JSON-schema response (NativeOutput), not an
+    output tool, so the final answer works the same way on every backend. ``tools``
+    are functions the model may call before it answers; pydantic-ai runs them and
+    sends the results back, echoing Gemini 3's thought signatures as it must.
 
     Replies are capped at MAX_OUTPUT_TOKENS, and an invalid reply is not sent back
     for correction: call_with_retries asks again from scratch instead.
@@ -67,8 +63,9 @@ def text_agent(output_type):
     return Agent(
         model=LoggedModel(get_text_model()),
         output_type=NativeOutput(output_type),
+        tools=list(tools),
         model_settings=ModelSettings(max_tokens=MAX_OUTPUT_TOKENS),
-        output_retries=0,
+        retries={"output": 0},
     )
 
 
@@ -180,8 +177,8 @@ async def call_with_retries(func: Callable, *args, **kwargs) -> Any:
     while True:
         try:
             return await asyncio.wait_for(func(*args, **kwargs), REQUEST_TIMEOUT)
-        except (ServerError, ClientError) as e:
-            status = getattr(e, "status_code", None) or getattr(e, "code", None)
+        except ModelHTTPError as e:
+            status = e.status_code
             if status not in BUSY_STATUSES:
                 logger.error(f"API error {status}: {e}")
                 raise
