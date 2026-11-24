@@ -66,7 +66,8 @@ class ActionCheck(BaseModel):
 
 
 def action_catalog(graph: WorldGraph, scene: int) -> str:
-    """The names the reader may use, by type, with aliases."""
+    """The names the reader may use, by type, with aliases and what the party
+    can see of each (never its hidden note), so "the clerk" finds Isolde."""
     sections = []
     catalog: list[tuple[NodeType, str]] = [
         ("item", "Items"),
@@ -78,7 +79,8 @@ def action_catalog(graph: WorldGraph, scene: int) -> str:
         names = []
         for node in graph.of_type(node_type, scene):
             aliases = f" (also: {', '.join(node.aliases)})" if node.aliases else ""
-            names.append(f"- {node.name}{aliases}")
+            seen = f": {node.description}" if node.description else ""
+            names.append(f"- {node.name}{aliases}{seen}")
         if names:
             sections.append(f"{title}:\n" + "\n".join(names))
     return "\n\n".join(sections)

@@ -109,11 +109,13 @@ def test_unknown_names_and_repeats_are_dropped(graph):
     ]
 
 
-def test_the_catalog_lists_names_and_aliases(graph):
+def test_the_catalog_lists_names_aliases_and_descriptions(graph):
     catalog = action_catalog(graph, 6)
-    assert "- Drowned Ledger" in catalog
-    assert "- Old Maren (also: the ferryman)" in catalog
+    assert "- Drowned Ledger: The real accounts." in catalog
+    assert "- Old Maren (also: the ferryman): Ferryman who knows every tide." in catalog
+    assert "- Isolde Fenn: Nervous clerk at the Customs House." in catalog
     assert f"- {LEADER}" in catalog
+    assert "Leads the Gull Syndicate." not in catalog  # Quell's hidden note
 
 
 async def test_the_reader_sends_the_action_and_the_names(fake_llm):
