@@ -6,6 +6,7 @@ from .models import (
     Asset,
     GeneratedArchetype,
     Location,
+    PromptType,
 )
 from .shots import shot_menu
 
@@ -929,3 +930,48 @@ Parse each character's roll separately and apply their individual modifiers.
    - Successful skill checks: Progress story, gain items/allies/knowledge
    - Failed skill checks: Setbacks, complications, but not instant death unless extremely dangerous
 """
+
+
+PLAYER_ASKS = {
+    "action": "Say what {name} does: one or two sentences, in the first person.",
+    "dialogue": "Write only what {name} says, without quotation marks.",
+    "dice_check": "Roll your {die} with the roll_dice tool; the game keeps its result. "
+    "Then give the number you rolled as your move.",
+    "party_choice": "The party decides together. Pick the option {name} would argue "
+    "for, and write it exactly as written:\n{options}",
+}
+
+
+def build_player_prompt(
+    hero_name: str, sheet: str, setting: str, story: str, prompt: PromptType
+) -> str:
+    """An AI companion's turn: what a player sees at the table, and how to play."""
+    ask = PLAYER_ASKS.get(prompt.type, PLAYER_ASKS["action"]).format(
+        name=hero_name,
+        die=prompt.dice_type or "d10",
+        options="\n".join(f"- {o}" for o in prompt.options or []),
+    )
+    return f"""You are a player at a tabletop role-playing game, playing {hero_name}. A game
+master runs the story and the world; you decide only what {hero_name} does or says.
+
+YOUR HERO:
+{sheet}
+
+THE SETTING:
+{setting or "Not described."}
+
+THE STORY SO FAR (what the players have seen):
+{story or "The adventure is just beginning."}
+
+THE GAME MASTER ASKS {hero_name.upper()}: {prompt.prompt_text}
+{ask}
+
+How to play:
+- Stay in character: act as {hero_name}'s personality, backstory, skills and gear suggest.
+- Act only for {hero_name}. Don't decide for the other heroes, and don't say how it turns
+  out: the game master does.
+- Use only what your hero knows: the story above and the story map. Don't invent facts
+  about the world or its people.
+- Keep the story moving: follow leads, question people, try things. Look at the story
+  map when you need to recall places, people or clues, and at the party's sheets when
+  another hero's skills or gear could help."""

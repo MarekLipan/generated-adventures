@@ -274,6 +274,9 @@ class Character(BaseModel):
         None,
         description="Kokoro voice id assigned to this character for narrated dialogue, kept stable across scenes",
     )
+    played_by_ai: bool = Field(
+        False, description="An AI companion: an agent plays this hero, not a person"
+    )
 
 
 def _options_always_written(schema: dict) -> None:
@@ -435,6 +438,9 @@ class Game(BaseModel):
 
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
     players: int = Field(..., description="Number of players in the game", ge=1)
+    ai_companions: int = Field(
+        0, ge=0, description="Heroes played by AI agents, created after the players'"
+    )
     scenario_id: str | None = Field(
         None, description="ID of the ScenarioTemplate being played"
     )

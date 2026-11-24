@@ -10,15 +10,17 @@ import logging
 from datetime import datetime
 
 from . import game_log, persistence
-from .generation import scenarios, scenes
+from .generation import players, scenarios, scenes
 from .generation.actions import read_action
 from .knowledge import turns
 from .knowledge.actions import ActionCheck, action_catalog, check_action
 from .knowledge.context import world_state
 from .knowledge.plot import start_game_graph
+from .knowledge.view import party_map_text
 from .llm import GenerationError
-from .models import Asset, Character, Game, ScenarioTemplate, Scene
-from .prompts import hero_look, scene_story_context
+from .models import Asset, Character, Game, PromptType, ScenarioTemplate, Scene
+from .names import names_match
+from .prompts import hero_look, scene_story_context, setting_only
 
 logger = logging.getLogger(__name__)
 
@@ -29,9 +31,9 @@ games: dict[str, Game] = {}
 OPENING_SCENE_ID = 1
 
 
-def create_new_game(players: int) -> str:
+def create_new_game(players: int, ai_companions: int = 0) -> str:
     """Initializes a new game object and returns its ID."""
-    new_game = Game(players=players)
+    new_game = Game(players=players, ai_companions=ai_companions)
     games[new_game.id] = new_game
     persistence.save_game(new_game)
     return new_game.id
@@ -341,4 +343,38 @@ def _apply_turn(game: Game, scene: Scene) -> None:
             or "nothing",
         },
         game.id,
+    )
+
+
+# --- AI companions ------------------------------------------------------------------
+
+
+def ai_hero(game: Game, name: str) -> Character | None:
+    """The AI-played hero a prompt's target name refers to, if any."""
+    return next(
+        (c for c in game.characters if c.played_by_ai and names_match(c.name, name)),
+        None,
+    )
+
+
+async def ai_move(game_id: str, hero_name: str) -> str | None:
+    """An AI companion's answer to the current prompt, as a player would enter it.
+
+    The agent gets only what the players have: the setting, the scenes, the
+    party's sheets and the party's story map, never the plot.
+    """
+    game = get_game_state(game_id)
+    scene = get_current_scene(game_id)
+    hero = ai_hero(game, hero_name) if game else None
+    if game is None or scene is None or hero is None:
+        return None
+    scenario = get_scenario_from_game(game_id)
+    return await players.decide_move(
+        hero=hero,
+        party=game.characters,
+        prompt=scene.prompt or PromptType(type="action", prompt_text="What now?"),
+        scenes=game.scenes,
+        actions=game.player_actions,
+        setting=setting_only(scenario.dm_notes) if scenario else "",
+        story_map=party_map_text(game.world_graph, scene.id),
     )

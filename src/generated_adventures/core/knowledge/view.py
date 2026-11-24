@@ -305,6 +305,31 @@ def _party_details(
     return lines
 
 
+MAP_SECTIONS = {
+    "location": "Places",
+    "npc": "People",
+    "faction": "Factions",
+    "item": "Items",
+    "clue": "Clues",
+    "secret": "Truths uncovered",
+}
+
+
+def party_map_text(graph: WorldGraph, scene: int) -> str:
+    """The story map as text, for an AI player: the party view, so no spoilers."""
+    view = build_view(graph, scene, "party", latest_scene=scene)
+    lines = []
+    for node_type, title in MAP_SECTIONS.items():
+        nodes = [n for n in view.nodes if n.type == node_type]
+        if nodes:
+            lines.append(f"{title}:")
+        for node in nodes:
+            name = node.name + (" (the party is here)" if node.party_here else "")
+            details = "; ".join(d.rstrip(".") for d in node.details)
+            lines.append(f"- {name}" + (f": {details}" if details else ""))
+    return "\n".join(lines) or "Nothing yet: the party hasn't found anything."
+
+
 def layout(
     graph: WorldGraph, previous: dict[str, Position] | None = None, seed: int = 7
 ) -> dict[str, Position]:
