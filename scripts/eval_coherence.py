@@ -16,6 +16,8 @@ from your own games; run the app with DATA_DIR=data/eval to open them.
 
 `play` writes data/eval/runs/<arm>-<time>/turns.jsonl: one line per turn with the
 action, the generated scene, its status, the time it took and the tokens used.
+A turn that fails because the model is overloaded (503) is played again after
+a pause, up to OUTAGE_TRIES times; only the last attempt is kept.
 `judge` grades each turn against scripts/eval_rubric.md with Claude Opus 5.5
 through a signed-in Claude Code CLI and writes grades.jsonl next to it.
 `report` sums up graded runs per arm: failed turns, unearned endings, time and
@@ -90,6 +92,11 @@ RUNS_DIR = settings.DATA_DIR / "runs"
 RUBRIC = pathlib.Path(__file__).with_name("eval_rubric.md")
 JUDGE_MODEL = "claude-opus-5-5"
 JUDGE_EFFORT = "high"
+
+# A turn the model was too busy to play measures the outage, not the game: wait
+# and play it again, up to this many times.
+OUTAGE_TRIES = 6
+OUTAGE_WAIT = 300
 
 
 class NoImages(ImageGenerator):
@@ -215,7 +222,18 @@ async def play(
     done = 0
     for run in range(1, runs + 1):
         for probe in probes:
-            record = {"arm": arm, "run": run} | await play_probe(probe, meter, no_graph)
+            outages = 0
+            while True:
+                record = {"arm": arm, "run": run} | await play_probe(
+                    probe, meter, no_graph
+                )
+                overloaded = "503 UNAVAILABLE" in str(record["error"])
+                if not overloaded or outages + 1 >= OUTAGE_TRIES:
+                    break
+                outages += 1
+                print(f"      {probe.id}: model overloaded, again in {OUTAGE_WAIT}s")
+                await asyncio.sleep(OUTAGE_WAIT)
+            record["outage_retries"] = outages
             with turns.open("a", encoding="utf-8") as f:
                 f.write(json.dumps(record, ensure_ascii=False) + "\n")
             done += 1
