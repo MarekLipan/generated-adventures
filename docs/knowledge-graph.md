@@ -125,4 +125,5 @@ screens, both with a scene slider:
 
 `core.knowledge` imports no other game module; an import-linter contract enforces
 this. `scripts/eval_coherence.py` measures how consistent the game master is on
-a prepared game.
+a prepared game, how often its answers to questions give a secret away, and
+whether it rolls for what is uncertain.

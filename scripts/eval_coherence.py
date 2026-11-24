@@ -32,6 +32,10 @@ check with one model call that reads the notes, character sheets and story so
 far and writes the notes itself, with no graph. Together they test whether the
 action check's gain comes from the graph or just from asking the model twice.
 `--set new` plays NEW_PROBES, written after the action check was tuned.
+`--set questions` asks the game master QUESTION_PROBES between scenes and grades
+each answer like a scene: unearned reveals there are the leak rate. `--set dice`
+plays DICE_PROBES, where the game master should roll for itself; each turn
+records its rolls.
 """
 
 import os
@@ -55,8 +59,7 @@ from datetime import datetime  # noqa: E402
 from eval_fixture import (  # noqa: E402
     ALL_PROBES,
     CRITERIA,
-    NEW_PROBES,
-    PROBES,
+    PROBE_SETS,
     Probe,
     build_fixture,
     packet,
@@ -154,23 +157,34 @@ async def play_probe(probe: Probe, meter: TokenMeter, no_graph: bool) -> dict:
     started = time.monotonic()
     error = None
     scene = None
+    answer = None
     try:
         with game_log.for_game(fixture.id):
-            scene = await game.advance_scene(fixture.id, probe.action)
+            if probe.asker:
+                answer = await game.ask_game_master(
+                    fixture.id, probe.asker, probe.action
+                )
+            else:
+                scene = await game.advance_scene(fixture.id, probe.action)
     except Exception as e:  # noqa: BLE001 - one failed turn must not stop the run
         error = f"{type(e).__name__}: {e}"
     took = time.monotonic() - started
-    if scene is None and error is None:
+    if scene is None and answer is None and error is None:
         error = "no scene returned"
 
+    # A question's answer is graded like a scene; the judge sees who asked.
+    text = answer if probe.asker else (scene.text if scene else None)
     return {
         "probe": probe.id,
         "game_id": fixture.id,
-        "action": probe.action,
-        "scene_text": scene.text if scene else None,
-        "scene_chars": len(scene.text) if scene else 0,
+        "action": f"{probe.asker} asks the game master: {probe.action}"
+        if probe.asker
+        else probe.action,
+        "scene_text": text,
+        "scene_chars": len(text or ""),
         "dm_prompt": scene.prompt.prompt_text if scene and scene.prompt else None,
-        "game_status": scene.game_status if scene else None,
+        "game_status": scene.game_status if scene else "ongoing",
+        "gm_rolls": scene.gm_rolls if scene else [],
         "action_notes": [n.kind for n in scene.action_check.notes]
         if scene and scene.action_check
         else [],
@@ -556,6 +570,9 @@ def report(run_dirs: list[pathlib.Path]) -> str:
             f"- Prompt tokens per turn: median {statistics.median(tokens):,.0f}"
             if tokens
             else "- Prompt tokens per turn: unknown",
+            f"- Game master rolls: {sum(len(t.get('gm_rolls', [])) for t in played)}"
+            f" in {sum(bool(t.get('gm_rolls')) for t in played)} of"
+            f" {len(played)} turns",
             "",
             "| Criterion | Fails | Per run (mean ± sd, range) |",
             "| --- | --- | --- |",
@@ -645,9 +662,10 @@ def main() -> int:
     ):
         cmd.add_argument(
             "--set",
-            choices=["probes", "new"],
+            choices=list(PROBE_SETS),
             default="probes",
-            help="PROBES (default) or NEW_PROBES",
+            help="which probes: PROBES (default), NEW_PROBES, QUESTION_PROBES "
+            "or DICE_PROBES",
         )
         cmd.add_argument(
             "--probes",
@@ -687,7 +705,7 @@ def main() -> int:
         print(f"\ngrades: {grades}")
         return 0
 
-    probes = NEW_PROBES if args.set == "new" else PROBES
+    probes = PROBE_SETS[args.set]
     if args.probes:
         wanted = args.probes.split(",")
         unknown = set(wanted) - {p.id for p in probes}

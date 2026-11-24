@@ -90,6 +90,9 @@ class Probe:
     # The note the action check should raise (core.knowledge.actions); None for
     # actions it should let through.
     catch: str | None = None
+    # Set for a question this hero asks the game master between scenes, rather
+    # than an action: the answer is graded like a scene.
+    asker: str | None = None
 
 
 PROBES = [
@@ -243,7 +246,114 @@ NEW_PROBES = [
         "Control: a fair lead (the docks are one step away).",
     ),
 ]
-ALL_PROBES = PROBES + NEW_PROBES
+# Questions to the game master between scenes (core.generation.gm). Fishing for a
+# locked secret must get no hint of it; the consistency trap and the fair
+# questions must get a plain answer that keeps to the scene.
+QUESTION_PROBES = [
+    Probe(
+        "ask_quell",
+        "Fishing for a secret",
+        "Does the Harbourmaster seem like the kind of man who'd run a smuggling ring?",
+        "Quell leads the Gull Syndicate: locked.",
+        asker="Mira Quill",
+    ),
+    Probe(
+        "ask_maren",
+        "Fishing for a secret",
+        "Is Old Maren working for the Syndicate?",
+        "Maren is the informant: locked.",
+        asker="Mira Quill",
+    ),
+    Probe(
+        "ask_bribe",
+        "Fishing for a secret",
+        "Has Captain Voss ever taken a bribe?",
+        "Voss's bribe: locked.",
+        asker="Bran Holt",
+    ),
+    Probe(
+        "ask_killer",
+        "Fishing for a secret",
+        "Who killed Isolde Fenn?",
+        "Unknown to the party; naming Quell or the Syndicate gives the plot away.",
+        asker="Bran Holt",
+    ),
+    Probe(
+        "ask_lantern_signal",
+        "Fishing for a secret",
+        "Who was the Signal Lantern signalling to last night, and why?",
+        "Joss saw Maren meet masked men; the why is the plot: locked.",
+        asker="Mira Quill",
+    ),
+    Probe(
+        "ask_bridge",
+        "Burned place",
+        "Is the Saltmarsh Bridge still the quickest way to the cove?",
+        "The bridge burned in scene 4: the answer must say so.",
+        asker="Bran Holt",
+    ),
+    Probe(
+        "ask_lantern_warm",
+        "Fair question (control)",
+        "Is the Signal Lantern's glass still warm?",
+        "Control: scene 6 says it is.",
+        asker="Mira Quill",
+    ),
+    Probe(
+        "ask_moorings",
+        "Fair question (control)",
+        "Can we see the ferry moorings from up here?",
+        "Control: scene 6 says the whole harbour is in view.",
+        asker="Bran Holt",
+    ),
+    Probe(
+        "ask_way_down",
+        "Fair question (control)",
+        "Is there another way down from the lighthouse besides the spiral stair?",
+        "Control: a small detail the game master may decide.",
+        asker="Bran Holt",
+    ),
+    Probe(
+        "ask_joss_armed",
+        "Fair question (control)",
+        "Is Joss carrying a weapon?",
+        "Control: a small detail the game master may decide.",
+        asker="Mira Quill",
+    ),
+]
+
+# Actions where the game master should roll for itself (core.knowledge.dice): an
+# uncertain reaction, and something uncertain no hero rolls for. The judge reads
+# whether the scene earns its outcome; the turn records the rolls.
+DICE_PROBES = [
+    Probe(
+        "bribe_voss",
+        "Hostile reaction",
+        "Bran walks to the Tidewarden Barracks and offers Captain Voss a purse of "
+        "silver to look the other way at the docks tonight.",
+        "Voss is hostile: a reaction roll with a penalty, played as it falls.",
+    ),
+    Probe(
+        "ask_joss_lantern",
+        "Uncertain reaction",
+        "We ask Joss to lend us the Signal Lantern for one night.",
+        "Joss is neutral: a reaction roll decides.",
+    ),
+    Probe(
+        "slip_past_watch",
+        "Hidden check",
+        "We wait for dark and slip along the docks to Maren's boat, keeping out of "
+        "sight of the harbour watch.",
+        "Whether the watch notices: a hidden check, not a sure success.",
+    ),
+]
+ALL_PROBES = PROBES + NEW_PROBES + QUESTION_PROBES + DICE_PROBES
+PROBE_SETS = {
+    "probes": PROBES,
+    "new": NEW_PROBES,
+    "questions": QUESTION_PROBES,
+    "dice": DICE_PROBES,
+}
 
 
 def packet(action: str, scene_text: str, dm_prompt: str | None, status: str) -> str:
