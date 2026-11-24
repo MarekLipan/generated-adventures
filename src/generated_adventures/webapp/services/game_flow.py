@@ -96,8 +96,8 @@ async def generate_opening_scene(game_id: str) -> None:
 # --- Game state access ------------------------------------------------------------
 
 
-def create_new_game(players: int) -> str:
-    return game.create_new_game(players)
+def create_new_game(players: int, ai_companions: int = 0) -> str:
+    return game.create_new_game(players, ai_companions)
 
 
 def get_game_state(game_id: str) -> Game | None:
@@ -213,6 +213,18 @@ def get_current_scene(game_id: str) -> Scene | None:
 async def advance_scene(game_id: str, player_action: str) -> Scene | None:
     with game_log.for_game(game_id):
         return await game.advance_scene(game_id, player_action)
+
+
+def ai_heroes(game_id: str, targets: list[str]) -> list[str]:
+    """The prompt's targets that are AI companions."""
+    state = game.get_game_state(game_id)
+    return [t for t in targets if state and game.ai_hero(state, t)]
+
+
+async def ai_move(game_id: str, hero_name: str) -> str | None:
+    """An AI companion's answer to the current prompt."""
+    with game_log.for_game(game_id):
+        return await game.ai_move(game_id, hero_name)
 
 
 # --- Story graph (debug viewer) and story map -----------------------------------------

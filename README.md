@@ -30,6 +30,10 @@ keeps the face and gear from their portrait.*
 - **A story that holds together:** each adventure keeps a knowledge graph of its
   world and hidden plot, so the dead stay dead, secrets come out only once the
   party finds the clues, and the quest can't be won early.
+- **AI companions:** add heroes played by AI players. Each one is an agent
+  that plays its hero in character, using tools to read the party's story map
+  and character sheets and to roll its own dice. It knows only what your party
+  has seen, never the plot.
 - **Story map:** the places, people and clues your party has found, with their
   pictures, and a slider to replay the journey. It only shows what the party has
   seen for itself, so it never spoils the plot.

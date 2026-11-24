@@ -108,16 +108,21 @@ def main_page():
         with ui.dialog() as dialog, ui.card().classes("fantasy-panel"):
             ui.label("⚔️ Begin Your Quest").classes("text-h5 mb-4")
             players_input = ui.number(label="Number of Players", value=1, min=1)
+            companions_input = ui.number(
+                label="AI companions", value=0, min=0, max=3
+            ).tooltip("Heroes in your party played by AI players")
             with ui.row().classes("gap-2 mt-4"):
                 ui.button(
                     "Start Adventure",
-                    on_click=lambda _e=None: dialog.submit(players_input.value),
+                    on_click=lambda _e=None: dialog.submit(
+                        (players_input.value, companions_input.value)
+                    ),
                 )
                 ui.button("Cancel", on_click=dialog.close)
 
-        num_players = await dialog
-        if num_players:
-            game_id = game_flow.create_new_game(num_players)
+        seats = await dialog
+        if seats and seats[0]:
+            game_id = game_flow.create_new_game(int(seats[0]), int(seats[1] or 0))
             await show_scenarios(main_container, game_id)
 
     async def load_game_dialog():

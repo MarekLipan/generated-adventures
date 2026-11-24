@@ -403,6 +403,19 @@ async def start_adventure(main_container, game_id: str):
                             label="Action", placeholder="Describe your action"
                         ).classes("w-full")
 
+                # AI companions answer for their own heroes. The players watch each
+                # answer appear, and can type it in themselves if an AI player fails.
+                # A party choice is the people's to make.
+                ai_names = (
+                    []
+                    if prompt_type == "party_choice"
+                    else game_flow.ai_heroes(game_id, targets)
+                )
+                ai_inputs = {
+                    name: character_dice_inputs.get(name, action_input)
+                    for name in ai_names
+                }
+
                 async def on_submit(_e=None, chosen=None):
                     # A party_choice submits the picked option directly.
                     if chosen is not None:
@@ -474,9 +487,15 @@ async def start_adventure(main_container, game_id: str):
                                 ),
                             ).classes("w-full")
                 else:
-                    ui.button("⚔️ Submit", on_click=on_submit).classes(
+                    submit = ui.button("⚔️ Submit", on_click=on_submit).classes(
                         "mt-4 mb-6 w-full"
                     )
+                    if ai_inputs:
+                        if len(ai_inputs) == len(targets):
+                            submit.text = "▶ Continue"
+                        _play_ai_companions(
+                            game_id, prompt_type, ai_inputs, submit, main_container
+                        )
 
             # Party Status section - after action input
             game_state = game_flow.get_game_state(game_id)
@@ -521,3 +540,32 @@ async def start_adventure(main_container, game_id: str):
                 ui.label("Unable to start the adventure: no scene available.").classes(
                     "loading-message mt-2"
                 )
+
+
+def _play_ai_companions(game_id, prompt_type, ai_inputs, submit, container) -> None:
+    """Let each AI companion fill in its hero's input, one after another."""
+    submit.disable()
+    for name, field in ai_inputs.items():
+        field.disable()
+        field.props(f'placeholder="🤖 {name} is thinking…" hint="🤖 AI player"')
+
+    async def play() -> None:
+        for name, field in ai_inputs.items():
+            try:
+                move = await game_flow.ai_move(game_id, name)
+            except Exception as e:  # noqa: BLE001 - a person can still answer
+                logger.warning(f"{name}'s AI player failed: {e}")
+                move = None
+            if move is None:
+                field.enable()
+                field.props(f'placeholder="Type the move for {name}"')
+                with container:
+                    ui.notify(
+                        f"{name}'s AI player couldn't decide. Enter their move.",
+                        type="warning",
+                    )
+                continue
+            field.value = int(move) if prompt_type == "dice_check" else move
+        submit.enable()
+
+    asyncio.create_task(play())

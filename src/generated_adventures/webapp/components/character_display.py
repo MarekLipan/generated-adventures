@@ -50,6 +50,8 @@ def render_character_cards(characters, game_id: str = None):
                     archetype = getattr(character, "archetype", None)
                     if archetype:
                         ui.label(archetype).classes("text-xs fantasy-text-muted -mt-1")
+                    if character.played_by_ai:
+                        ui.label("🤖 AI companion").classes("text-xs fantasy-text-gold")
 
                     # HP bar (always visible)
                     cur, mx = character.current_health, character.maximum_health

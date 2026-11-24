@@ -83,6 +83,22 @@ ART_STYLE_OPTIONS = [
 ]
 
 
+def _seat_heading(game_state, seat: int, verb: str) -> tuple[str, str]:
+    """The heading and intro for a seat: the players first, then AI companions."""
+    if seat <= game_state.players:
+        return (
+            f"⚔️ {verb} Your Hero — Player {seat} of {game_state.players}",
+            "Optionally upload a profile photo so your hero looks like you, "
+            "then choose an archetype that fits the adventure.",
+        )
+    companion = seat - game_state.players
+    return (
+        f"🤖 {verb} an AI Companion — {companion} of {game_state.ai_companions}",
+        "Choose a hero for an AI player to play. It plays like a person at the "
+        "table: it knows only what your party has seen.",
+    )
+
+
 async def start_hero_creation(main_container, game_id: str, scenario_name: str):
     """Entry point: choose the art style, then build the party."""
     main_container.clear()
@@ -172,7 +188,8 @@ async def create_hero_for_player(
         logger.error("Game state not found in create_hero_for_player")
         return
 
-    total_players = game_state.players
+    title, intro = _seat_heading(game_state, player_index, "Create")
+    for_ai = player_index > game_state.players
     # Photo bytes uploaded for this player (mutable holder shared with the handler).
     photo_holder = {"bytes": None, "suffix": ".jpg", "name": None}
     # The player's choices for this hero: gender (pronouns in the narration) and
@@ -184,16 +201,13 @@ async def create_hero_for_player(
     main_container.clear()
     with main_container:
         with ui.card().classes("fantasy-panel w-full"):
-            ui.label(
-                f"⚔️ Create Your Hero — Player {player_index} of {total_players}"
-            ).classes("text-h4 mb-2")
-            ui.label(
-                "Optionally upload a profile photo so your hero looks like you, "
-                "then choose an archetype that fits the adventure."
-            ).classes("text-sm fantasy-text-muted mb-4")
+            ui.label(title).classes("text-h4 mb-2")
+            ui.label(intro).classes("text-sm fantasy-text-muted mb-4")
 
-            # --- Photo upload ---
-            with ui.card().classes("w-full mb-6 p-4"):
+            # --- Photo upload (players only: a companion's face is invented) ---
+            photo_card = ui.card().classes("w-full mb-6 p-4")
+            photo_card.set_visibility(not for_ai)
+            with photo_card:
                 ui.label("📸 Your Photo (optional)").classes(
                     "text-h6 fantasy-text-gold mb-2"
                 )
@@ -403,14 +417,12 @@ def _show_hero_preview(
 ):
     """Preview a generated hero with rename / regenerate / confirm controls."""
     game_state = game_flow.get_game_state(game_id)
-    total_players = game_state.players if game_state else player_index
+    title = _seat_heading(game_state, player_index, "Meet")[0] if game_state else ""
 
     main_container.clear()
     with main_container:
         with ui.card().classes("fantasy-panel w-full max-w-4xl"):
-            ui.label(
-                f"✨ Meet Your Hero — Player {player_index} of {total_players}"
-            ).classes("text-h4 mb-2")
+            ui.label(title).classes("text-h4 mb-2")
             ui.label(f"Archetype: {archetype.name}").classes(
                 "text-sm fantasy-text-muted mb-4"
             )
@@ -505,15 +517,15 @@ async def _confirm_hero(
             hero.personality = _rename_in_text(hero.personality, old_name, new_name)
         hero.name = new_name
 
-    game_flow.add_character(game_id, hero)
-    chosen_archetypes.add(archetype.name)
-
     game_state = game_flow.get_game_state(game_id)
     if not game_state:
         logger.error("Game state not found after confirming hero")
         return
+    hero.played_by_ai = player_index > game_state.players
+    game_flow.add_character(game_id, hero)
+    chosen_archetypes.add(archetype.name)
 
-    if len(game_state.characters) < game_state.players:
+    if len(game_state.characters) < game_state.players + game_state.ai_companions:
         await create_hero_for_player(
             main_container,
             game_id,
