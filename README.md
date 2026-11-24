@@ -34,7 +34,12 @@ keeps the face and gear from their portrait.*
   party finds the clues, and the quest can't be won early.
 - **AI companions:** add heroes played by AI players. Each one is an agent
   that plays its hero in character from what the party has seen (the scenes,
-  the story map, the party's sheets), never the plot.
+  the story map, the party's sheets), never the plot. Before it acts it may ask
+  the game master a question or talk a plan over with you or another companion.
+- **At the table:** between scenes, ask the game master about what your hero
+  can see ("Is the window big enough to climb through?"). Its answers become
+  part of the story. Questions are scarce: two to start, one more every three
+  scenes, three at most, the same for people and AI companions.
 - **Story map:** the places, people and clues your party has found, with their
   pictures, and a slider to replay the journey. It only shows what the party has
   seen for itself, so it never spoils the plot.

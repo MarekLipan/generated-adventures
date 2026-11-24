@@ -13,6 +13,7 @@ from .character_display import render_character_cards
 from .recap import show_recap_dialog
 from .story_graph import open_story_graph_panel
 from .story_map import open_story_map
+from .table_talk import render_table_talk
 
 logger = logging.getLogger(__name__)
 
@@ -283,6 +284,7 @@ async def start_adventure(main_container, game_id: str):
                     ui.label(f"🎯 {target_label}: {prompt_text}").classes(
                         "text-lg font-semibold mb-2 fantasy-text-gold"
                     )
+                render_table_talk(game_id, scene, can_talk=False)
 
                 # Display the player's action
                 if scene_index < len(game_state.player_actions):
@@ -330,6 +332,7 @@ async def start_adventure(main_container, game_id: str):
                 ui.label(f"🎯 {', '.join(targets)}: {prompt_text}").classes(
                     "text-lg font-semibold mb-4 fantasy-text-gold"
                 )
+                render_table_talk(game_id, scene, can_talk=True)
 
                 # Render appropriate input based on prompt type
                 action_input = None
@@ -543,7 +546,9 @@ async def start_adventure(main_container, game_id: str):
 
 
 def _play_ai_companions(game_id, prompt_type, ai_inputs, submit, container) -> None:
-    """Let each AI companion fill in its hero's input, one after another."""
+    """Let each AI companion fill in its hero's input, one after another. Before
+    its move it may ask the game master or talk to the party; a question for a
+    person's hero waits at the table for their answer."""
     submit.disable()
     for name, field in ai_inputs.items():
         field.disable()

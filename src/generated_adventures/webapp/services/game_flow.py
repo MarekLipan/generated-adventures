@@ -8,6 +8,7 @@ Purpose:
 
 from __future__ import annotations
 
+import asyncio
 import pathlib
 
 from generated_adventures.core import game, game_log, llm, media, persistence, prompts
@@ -221,10 +222,66 @@ def ai_heroes(game_id: str, targets: list[str]) -> list[str]:
     return [t for t in targets if state and game.ai_hero(state, t)]
 
 
+# An AI companion's move belongs to the game, not to a browser tab: a reloaded
+# page or a second tab waits for the same move instead of starting another, and
+# a question for a person waits here until any open page answers it.
+_moves: dict[tuple[str, int, str], asyncio.Task[str | None]] = {}
+_waiting: dict[tuple[str, int, int], asyncio.Future[str]] = {}
+
+
 async def ai_move(game_id: str, hero_name: str) -> str | None:
-    """An AI companion's answer to the current prompt."""
+    """An AI companion's answer to the current prompt. It may first ask the game
+    master or talk to the party; a person answers through answer_person."""
+    scene = game.get_current_scene(game_id)
+    if scene is None:
+        return None
+    key = (game_id, scene.id, hero_name)
+    task = _moves.get(key)
+    if task is None or (task.done() and task.exception() is not None):
+        task = asyncio.create_task(_ai_move(game_id, hero_name))
+        _moves[key] = task
+    return await asyncio.shield(task)
+
+
+async def _ai_move(game_id: str, hero_name: str) -> str | None:
+    async def ask_person(speaker: str, hero: str, message: str) -> str:
+        scene = game.get_current_scene(game_id)
+        assert scene is not None
+        key = (game_id, scene.id, len(scene.table_talk) - 1)
+        _waiting[key] = asyncio.get_running_loop().create_future()
+        try:
+            return await _waiting[key]
+        finally:
+            del _waiting[key]
+
     with game_log.for_game(game_id):
-        return await game.ai_move(game_id, hero_name)
+        return await game.ai_move(game_id, hero_name, ask_person)
+
+
+def waiting_for_person(game_id: str, scene_id: int, index: int) -> bool:
+    """Whether table talk entry ``index`` waits for a person's answer."""
+    return (game_id, scene_id, index) in _waiting
+
+
+def answer_person(game_id: str, scene_id: int, index: int, answer: str) -> None:
+    """A person answers what an AI companion said to their hero."""
+    waiting = _waiting.get((game_id, scene_id, index))
+    if waiting is not None and not waiting.done():
+        waiting.set_result(answer.strip() or "(no answer)")
+
+
+async def ask_game_master(game_id: str, hero_name: str, question: str) -> str:
+    """A hero's question to the game master; uses one of the hero's questions."""
+    with game_log.for_game(game_id):
+        return await game.ask_game_master(game_id, hero_name, question)
+
+
+async def talk_to_companion(
+    game_id: str, speaker: str, companion: str, message: str
+) -> str:
+    """A person's hero speaks to an AI companion, which answers once."""
+    with game_log.for_game(game_id):
+        return await game.talk_to_companion(game_id, speaker, companion, message)
 
 
 # --- Story graph (debug viewer) and story map -----------------------------------------

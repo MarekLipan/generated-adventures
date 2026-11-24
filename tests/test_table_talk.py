@@ -4,6 +4,7 @@ The fake model below plays every agent. It tells them apart by the prompt: the
 game master's answer, a companion's move, or a companion's reply.
 """
 
+import asyncio
 import json
 
 import pytest
@@ -21,6 +22,7 @@ from generated_adventures.core import game, llm, persistence
 from generated_adventures.core.generation import scenes
 from generated_adventures.core.knowledge.actions import ActionReading
 from generated_adventures.core.models import GAME_MASTER, PromptType
+from generated_adventures.webapp.services import game_flow
 
 
 @pytest.fixture
@@ -209,3 +211,33 @@ def test_questions_refill_every_few_scenes_up_to_the_cap(table):
     game._refill_questions(table, game.QUESTIONS_REFILL_EVERY)
     game._refill_questions(table, game.QUESTIONS_REFILL_EVERY * 2)
     assert bran.gm_questions == game.QUESTIONS_CAP
+
+
+# --- The move belongs to the game, not to a browser tab ------------------------------
+
+
+async def test_two_pages_asking_for_a_move_get_the_same_one(table, monkeypatch):
+    script = Script(monkeypatch, [])
+
+    first, second = await asyncio.gather(
+        game_flow.ai_move(table.id, "Bran Holt"),
+        game_flow.ai_move(table.id, "Bran Holt"),
+    )
+
+    assert first == second
+    assert len(script.prompts["move"]) == 1  # one move, not two
+
+
+async def test_a_question_for_a_person_waits_until_answered(table, monkeypatch):
+    Script(monkeypatch, [("talk_to", {"hero_name": "Mira", "message": "Ready?"})])
+    move = asyncio.create_task(game_flow.ai_move(table.id, "Bran Holt"))
+    scene = table.scenes[-1]
+    while not game_flow.waiting_for_person(table.id, scene.id, 0):
+        await asyncio.sleep(0.01)
+    assert not move.done()
+
+    game_flow.answer_person(table.id, scene.id, 0, "Yes, go.")
+
+    assert await move == "I climb in. (1 answers heard)"
+    assert scene.table_talk[0].reply == "Yes, go."
+    assert not game_flow.waiting_for_person(table.id, scene.id, 0)

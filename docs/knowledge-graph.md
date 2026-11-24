@@ -62,6 +62,9 @@ them.
 
 1. **WORLD STATE.** The prompt gets what is true now, what the party can reach,
    and whether each secret is out, may come out now, or is locked (`context.py`).
+   The game master also answers questions between scenes from it, saying only
+   what the hero could perceive and never confirming a locked secret; the next
+   scene keeps to those answers.
 2. **Action check.** A short model call lists what the player's action takes for
    granted: an item, a character, a place, a secret, an ending. Code checks each
    claim against the graph, and each one that is false becomes a note in the

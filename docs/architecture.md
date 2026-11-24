@@ -11,14 +11,14 @@ flowchart TD
     Browser["Browser"] --> UI
 
     subgraph web["webapp: NiceGUI UI"]
-        UI["components/<br/>scenario picker, hero creation,<br/>adventure, recap, story map"]
+        UI["components/<br/>scenario picker, hero creation,<br/>adventure, table talk, recap, story map"]
         Flow["services/game_flow<br/>the UI's entry point into the engine"]
         UI --> Flow
     end
 
     subgraph engine["core: game engine"]
         Game["game<br/>game state and turns"]
-        Gen["generation/<br/>scenarios, characters, scenes, actions,<br/>players, recap"]
+        Gen["generation/<br/>scenarios, characters, scenes, actions,<br/>players, gm, recap"]
         Helpers["prompts, character_updates, names"]
         LLM["llm<br/>pydantic-ai agents, retries"]
         Media["media<br/>images and narration"]
@@ -224,7 +224,7 @@ All code lives in `src/generated_adventures/`.
 | `webapp/services/game_flow.py` | Thin async wrappers the UI calls: create and load games, generate scenarios and heroes, advance the story, recaps. |
 | `webapp/main.py`, `webapp/cli.py` | App wiring (routes, static files, model warm-up) and the `adventures` command. |
 | `core/game.py` | Game state in memory: turns, the party, saving after each change. |
-| `core/generation/` | The LLM-driven steps: `scenarios`, `characters`, `scenes`, `actions` (reading what a player's action takes for granted), `players` (the AI companions' agent), `recap`. |
+| `core/generation/` | The LLM-driven steps: `scenarios`, `characters`, `scenes`, `actions` (reading what a player's action takes for granted), `players` (the AI companions' agent, with its tools for asking the game master and talking to the party), `gm` (the game master's answers to questions between scenes), `recap`. |
 | `core/prompts.py` | Prompt text: genre and stakes steering, scene rules, portrait cues. |
 | `core/shots.py` | Shot types for scene illustrations (looming threat, over the shoulder, clash, ...). The scene writer picks one per scene; its slots give each figure a box and a staging note. |
 | `core/character_updates.py` | Applies a scene's health, stat, skill and inventory changes to the party. |
