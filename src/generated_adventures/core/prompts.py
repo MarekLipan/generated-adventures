@@ -635,7 +635,7 @@ Return your response in this JSON structure (ALL FIELDS REQUIRED):
     "target_character": "Character Name" (a concrete party name; REQUIRED for dice_check and the usual case for action/dialogue — rotate who; null only for party_choice) ,
     "target_characters": ["Char1", "Char2"] (only when several characters act in the SAME instant) or null,
     "options": ["Option A", "Option B", "Option C"] (REQUIRED for party_choice: 2-4 short distinct choices; null otherwise),
-    "prompt_text": "The question or instruction, addressed to the named character(s) by name"
+    "prompt_text": "The question or instruction, addressed to the named character(s) by name: one or two short sentences (for party_choice, the choices go in options, not here)"
   },
   "health_changes": [
     {

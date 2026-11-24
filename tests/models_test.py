@@ -87,3 +87,25 @@ def test_action_allows_null_target():
     )
     assert prompt.target_character is None
     assert prompt.target_characters is None
+
+
+def test_the_model_always_writes_options_before_the_question():
+    """Left optional, a party_choice's options end up in prompt_text, which then
+    runs on until the reply is cut off."""
+    schema = PromptType.model_json_schema()
+    assert "options" in schema["required"]
+    order = list(schema["properties"])
+    assert order.index("options") < order.index("prompt_text")
+
+
+def test_a_party_choice_without_options_becomes_an_action():
+    prompt = PromptType(
+        type="party_choice", prompt_text="Where now?", options=["Docks"]
+    )
+    assert prompt.type == "action"
+    assert prompt.options is None
+
+    choice = PromptType(
+        type="party_choice", prompt_text="Where now?", options=["Docks", "Cove"]
+    )
+    assert choice.type == "party_choice"

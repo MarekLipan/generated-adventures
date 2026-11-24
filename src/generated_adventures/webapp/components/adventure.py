@@ -372,20 +372,12 @@ async def start_adventure(main_container, game_id: str):
                             label="Dialogue", placeholder="What do you say?"
                         ).classes("w-full")
 
-                elif prompt_type == "party_choice":
-                    party_choice_options = list(getattr(prompt, "options", None) or [])
-                    if party_choice_options:
-                        ui.label("🧭 The party decides together — choose one:").classes(
-                            "text-sm fantasy-text-muted mb-3 stat-label"
-                        )
-                    else:
-                        # No options supplied — degrade gracefully to an open action.
-                        ui.label(f"⚔️ What does {targets[0]} do?").classes(
-                            "text-sm fantasy-text-muted mb-3 stat-label"
-                        )
-                        action_input = ui.input(
-                            label="Action", placeholder="Describe your action"
-                        ).classes("w-full")
+                elif prompt_type == "party_choice" and prompt:
+                    # PromptType turns a party_choice without options into an action.
+                    party_choice_options = list(prompt.options or [])
+                    ui.label("🧭 The party decides together — choose one:").classes(
+                        "text-sm fantasy-text-muted mb-3 stat-label"
+                    )
 
                 else:  # action
                     if is_multi:

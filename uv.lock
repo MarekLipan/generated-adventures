@@ -577,7 +577,7 @@ wheels = [
 
 [[package]]
 name = "generated-adventures"
-version = "0.6.2"
+version = "0.6.3"
 source = { editable = "." }
 default-groups = ["dev", "local-image", "local-tts"]
 dependencies = [

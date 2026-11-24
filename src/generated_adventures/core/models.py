@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, BeforeValidator, Field, model_validator
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
 
 from generated_adventures.core.knowledge.actions import ActionCheck
 from generated_adventures.core.knowledge.graph import WorldGraph
@@ -276,8 +276,21 @@ class Character(BaseModel):
     )
 
 
+def _options_always_written(schema: dict) -> None:
+    """Make the text model write ``options`` every time, before ``prompt_text``.
+
+    Gemini skips an optional field, and a party_choice written without its options
+    puts them in prompt_text instead ("you can return to the docks, or ..., or
+    ...") and often never stops, until the reply hits the output limit. Required
+    in the schema only: in Python it still defaults to None.
+    """
+    schema.setdefault("required", []).append("options")
+
+
 class PromptType(BaseModel):
     """Represents a prompt type for player interaction."""
+
+    model_config = ConfigDict(json_schema_extra=_options_always_written)
 
     type: PromptTypeEnum = Field(
         ...,
@@ -292,7 +305,8 @@ class PromptType(BaseModel):
         None,
         description="For type 'party_choice' ONLY: 2-4 short, distinct courses of action the whole "
         "party chooses between (e.g. ['Take the mountain pass', 'Follow the river road']). One is "
-        "picked with a single click. Do NOT use for roleplay/dialogue — only genuine group forks.",
+        "picked with a single click. Do NOT use for roleplay/dialogue — only genuine group forks. "
+        "null for every other type.",
     )
     target_character: str | None = Field(
         None,
@@ -304,12 +318,17 @@ class PromptType(BaseModel):
     )
     prompt_text: str = Field(
         ...,
-        description="The actual prompt/question to present to the player(s)",
+        description="The question or instruction for the player(s): one or two short "
+        "sentences. For a party_choice, the choices are in options, not here.",
     )
 
     @model_validator(mode="after")
     def validate_dice_check_targeting(self) -> "PromptType":
         """Ensure dice_check prompts have proper dice_type and target specified."""
+        if self.type == "party_choice" and len(self.options or []) < 2:
+            # Nothing to click: the players answer in their own words instead.
+            self.type = "action"
+            self.options = None
         if self.type == "dice_check":
             # Ensure dice_type is specified for dice checks
             if self.dice_type is None:
