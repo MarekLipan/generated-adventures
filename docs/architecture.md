@@ -228,7 +228,7 @@ All code lives in `src/generated_adventures/`.
 | `core/prompts.py` | Prompt text: genre and stakes steering, scene rules, portrait cues. |
 | `core/shots.py` | Shot types for scene illustrations (looming threat, over the shoulder, clash, ...). The scene writer picks one per scene; its slots give each figure a box and a staging note. |
 | `core/character_updates.py` | Applies a scene's health, stat, skill and inventory changes to the party. |
-| `core/knowledge/` | The story knowledge graph: ontology, timed facts, plot rules and checks, graph-first scenario plots, and what the debug graph viewer draws. See [knowledge-graph.md](knowledge-graph.md). |
+| `core/knowledge/` | The story knowledge graph: ontology, timed facts, plot rules and checks, graph-first scenario plots, WORLD STATE and the action check, and what the debug graph viewer and the story map draw. See [knowledge-graph.md](knowledge-graph.md). |
 | `core/names.py` | Tolerant name matching, since LLMs don't always spell names the same way. |
 | `core/llm.py` | The text model (Gemini or an OpenAI-compatible server) and the retry policy: replies are capped in length and time, a busy API is retried with backoff (then `ModelUnavailableError`, naming the model and HTTP status), and an unusable reply is asked again from scratch (then `GenerationError`). The UI's error panel says which of the two happened. Every call goes through `LoggedModel`. |
 | `core/game_log.py` | The game log: every text-model prompt and reply, image request and final image prompt, and player action, per game in `data/logs/games/<game_id>.log`. The process log goes to `data/logs/app.log`. |

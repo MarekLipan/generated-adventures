@@ -27,6 +27,9 @@ keeps the face and gear from their portrait.*
   character who speaks.
 - **A real game:** dice checks, health, inventory and skills that change as the
   story unfolds, and endings where the quest succeeds or the party falls.
+- **A story that holds together:** each adventure keeps a knowledge graph of its
+  world and hidden plot, so the dead stay dead, secrets come out only once the
+  party finds the clues, and the quest can't be won early.
 - **Story map:** the places, people and clues your party has found, with their
   pictures, and a slider to replay the journey. It only shows what the party has
   seen for itself, so it never spoils the plot.
@@ -39,6 +42,12 @@ A NiceGUI web app sits on top of a game engine. Each turn, the engine sends the
 story so far to the LLM, which replies with structured data: the scene text, any
 changes to the party, who is in frame and who speaks. The engine applies the
 changes, then renders the illustration and the narration in parallel.
+
+Each adventure's plot and world are a knowledge graph saved with the game. Each
+turn, the prompt gets what is true now from the graph, the player's action is
+checked against it, and code checks what the LLM reports (clues found, secrets
+revealed, deaths) before applying it. See
+[docs/knowledge-graph.md](docs/knowledge-graph.md).
 
 Text comes from Gemini (or any OpenAI-compatible server, such as Ollama). Images
 come from FLUX 3 Image Klein running locally, or from Gemini. The LLM frames each
