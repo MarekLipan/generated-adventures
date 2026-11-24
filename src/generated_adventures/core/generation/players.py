@@ -5,14 +5,12 @@ far, the party's character sheets and the party's story map (only what the party
 has found, see core.knowledge.view). It never gets the DM notes, WORLD STATE or
 anything the party hasn't found, so it plays without knowing the plot.
 
-Its one tool is a die, because a model can't roll fairly by writing a number. The
-game keeps the die's result: whatever the agent writes after rolling, its move on
-a dice check is the number the tool rolled.
+A dice check needs no model at all: the game asked for the roll, so there is
+nothing to decide, and the game rolls the die.
 """
 
 import logging
 import random
-from collections.abc import Callable
 
 from pydantic import BaseModel, Field
 
@@ -35,8 +33,7 @@ class PlayerMove(BaseModel):
     move: str = Field(
         ...,
         description="What your hero does or says, in the first person, one or two "
-        "sentences; on a dice check, the number you rolled; on a party choice, one "
-        "option exactly as written",
+        "sentences; on a party choice, one option exactly as written",
     )
 
 
@@ -50,19 +47,13 @@ async def decide_move(
     story_map: str,
 ) -> str:
     """The hero's move, in the form a human player would enter it."""
-    rolls: list[int] = []
-    tools: list[Callable[[], int]] = []
-    die = prompt.dice_type or "d10"
     if prompt.type == "dice_check":
+        # Nothing to decide: the game asked for the roll, so the game rolls.
+        move = str(random.randint(1, DIE_SIDES[prompt.dice_type or "d10"]))
+        game_log.record(f"AI companion {hero.name}", {"rolled": move})
+        return move
 
-        def roll_dice() -> int:
-            """Roll your die for this check. The result is final."""
-            rolls.append(random.randint(1, DIE_SIDES[die]))
-            return rolls[-1]
-
-        tools.append(roll_dice)
-
-    agent = text_agent(PlayerMove, tools)
+    agent = text_agent(PlayerMove)
     result = await call_with_retries(
         agent.run,
         build_player_prompt(
@@ -76,18 +67,11 @@ async def decide_move(
         ),
     )
     move = result.output.move.strip()
-
-    if prompt.type == "dice_check":
-        if not rolls:  # it never rolled: the game rolls for it
-            rolls.append(random.randint(1, DIE_SIDES[die]))
-            logger.warning(f"{hero.name} didn't roll; the game rolled {rolls[0]}")
-        # A run asked again after a failure rolls again: the first die counts.
-        move = str(rolls[0])
-    elif prompt.type == "party_choice" and prompt.options:
+    if prompt.type == "party_choice" and prompt.options:
         move = _closest_option(move, prompt.options)
     elif prompt.type == "dialogue":
         move = move.strip('"“”')
-    game_log.record(f"AI companion {hero.name}", {"move": move, "rolls": rolls})
+    game_log.record(f"AI companion {hero.name}", {"move": move})
     return move
 
 

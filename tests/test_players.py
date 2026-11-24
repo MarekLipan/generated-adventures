@@ -88,24 +88,7 @@ async def test_an_ai_companion_never_sees_the_plot(table, monkeypatch):
     assert scenario.dm_notes not in seen
 
 
-async def test_only_a_dice_check_gives_the_agent_a_tool(table, monkeypatch):
-    _, saved = table
-    offered: list[str] = []
-    _agent(monkeypatch, "I ask Joss about the lantern.", offered=offered)
-    await game.ai_move(saved.id, "Bran Holt")
-    assert offered == []  # what it needs every turn is in the prompt
-
-    saved.scenes[-1].prompt = PromptType(
-        type="dice_check",
-        dice_type="d6",
-        target_character="Bran Holt",
-        prompt_text="Bran, roll to climb the wet rocks.",
-    )
-    await game.ai_move(saved.id, "Bran Holt")
-    assert set(offered) == {"roll_dice"}
-
-
-async def test_the_game_keeps_the_roll_not_what_the_agent_claims(table, monkeypatch):
+async def test_a_dice_check_is_rolled_by_the_game_without_the_model(table, monkeypatch):
     _, saved = table
     saved.scenes[-1].prompt = PromptType(
         type="dice_check",
@@ -113,26 +96,12 @@ async def test_the_game_keeps_the_roll_not_what_the_agent_claims(table, monkeypa
         target_character="Bran Holt",
         prompt_text="Bran, roll to climb the wet rocks.",
     )
-    _agent(monkeypatch, "I rolled a 20!")
+    received = _agent(monkeypatch, "I rolled a 20!")
 
     move = await game.ai_move(saved.id, "Bran Holt")
 
     assert move in {str(n) for n in range(1, 7)}
-
-
-async def test_a_companion_that_never_rolls_gets_the_games_roll(table, monkeypatch):
-    _, saved = table
-    saved.scenes[-1].prompt = PromptType(
-        type="dice_check",
-        dice_type="d10",
-        target_character="Bran Holt",
-        prompt_text="Bran, roll to spot the boat.",
-    )
-    _agent(monkeypatch, "7", use_tools=False)
-
-    move = await game.ai_move(saved.id, "Bran Holt")
-
-    assert move in {str(n) for n in range(1, 11)}
+    assert received == []  # nothing to decide, so no model call
 
 
 async def test_a_party_choice_is_one_of_the_options(table, monkeypatch):

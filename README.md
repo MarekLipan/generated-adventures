@@ -32,8 +32,7 @@ keeps the face and gear from their portrait.*
   party finds the clues, and the quest can't be won early.
 - **AI companions:** add heroes played by AI players. Each one is an agent
   that plays its hero in character from what the party has seen (the scenes,
-  the story map, the party's sheets), never the plot, and rolls its own dice
-  with a tool whose result the game keeps.
+  the story map, the party's sheets), never the plot.
 - **Story map:** the places, people and clues your party has found, with their
   pictures, and a slider to replay the journey. It only shows what the party has
   seen for itself, so it never spoils the plot.

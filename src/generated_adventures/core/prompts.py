@@ -935,8 +935,6 @@ Parse each character's roll separately and apply their individual modifiers.
 PLAYER_ASKS = {
     "action": "Say what {name} does: one or two sentences, in the first person.",
     "dialogue": "Write only what {name} says, without quotation marks.",
-    "dice_check": "Roll your {die} with the roll_dice tool; the game keeps its result. "
-    "Then give the number you rolled as your move.",
     "party_choice": "The party decides together. Pick the option {name} would argue "
     "for, and write it exactly as written:\n{options}",
 }
@@ -954,7 +952,6 @@ def build_player_prompt(
     """An AI companion's turn: what a player sees at the table, and how to play."""
     ask = PLAYER_ASKS.get(prompt.type, PLAYER_ASKS["action"]).format(
         name=hero_name,
-        die=prompt.dice_type or "d10",
         options="\n".join(f"- {o}" for o in prompt.options or []),
     )
     return f"""You are a player at a tabletop role-playing game, playing {hero_name}. A game
