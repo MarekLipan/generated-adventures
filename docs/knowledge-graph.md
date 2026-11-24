@@ -69,6 +69,11 @@ them.
    (`actions.py`).
 3. **Scene.** The model writes the scene and reports its changes as data: clues
    found, secrets revealed, deaths, attitudes, moves, who spoke, whether it ended.
+   Before writing, it may roll its own dice (`dice.py`): `reaction_roll` for how a
+   character reacts to the party, counting their attitude in the graph, and
+   `hidden_check` for anything uncertain no hero rolls for. The model decides when
+   to roll; code decides what the roll means, so an LLM's lean toward pleasing the
+   players can't soften it.
 4. **Checks.** Code checks the report against the rules (`turns.py`,
    `rules.py`). A clue counts only if it can be found at the party's location or
    one step away. A secret needs a found clue and its prerequisites. The party
@@ -112,6 +117,7 @@ screens, both with a scene slider:
 | `turns.py` | A turn's report checked, applied and logged |
 | `context.py` | WORLD STATE for the scene prompt |
 | `actions.py` | The action check |
+| `dice.py` | What the game master's hidden checks and reaction rolls mean |
 | `view.py` | What the graph viewer and the story map draw |
 
 `core.knowledge` imports no other game module; an import-linter contract enforces

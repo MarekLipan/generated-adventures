@@ -2,7 +2,7 @@
 
 import asyncio
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
 from ..character_updates import apply_character_updates, format_inventory
 from ..image_backends import ImageGenerator
@@ -29,6 +29,7 @@ from ..names import names_match, npc_names_match
 from ..prompts import (
     build_action_notes,
     build_dice_check_resolution_rules,
+    build_gm_dice_rules,
     build_impossible_action_rules,
     build_scene_correction,
     build_scene_generation_prompt_rules,
@@ -248,6 +249,7 @@ def _process_scene_location(
 async def _run_scene(
     prompt: str,
     *,
+    tools: Sequence[Callable] = (),
     label: str,
     game_id: str,
     scene_id: int,
@@ -266,7 +268,7 @@ async def _run_scene(
     party's changes are applied, the location and assets resolved, and the image
     and narration rendered in parallel.
     """
-    agent = text_agent(GeneratedScene)
+    agent = text_agent(GeneratedScene, tools)
     result = await call_with_retries(agent.run, prompt)
     generated = result.output
     problems = review(_report(generated, existing_locations)) if review else []
@@ -543,8 +545,11 @@ async def generate_next_scene(
     scale: str = "any",
     review: Review | None = None,
     action_notes: list[str] | None = None,
+    gm_tools: Sequence[Callable] = (),
 ) -> tuple[Scene, list[Character], dict[str, Asset], dict[str, Location]]:
     """Generate the next scene based on the story so far and player action.
+
+    ``gm_tools`` are the game master's own dice, which it may call before writing.
 
     Args:
         game_id: Unique identifier for the game (for image storage)
@@ -682,7 +687,7 @@ Generate the next scene in this adventure. The scene should:
 8. Create opportunities for characters to use their unique skills
 
 {build_impossible_action_rules()}
-
+{build_gm_dice_rules() if gm_tools else ""}
 {build_scene_generation_prompt_rules()}
 
 Continue the adventure!
@@ -690,6 +695,7 @@ Continue the adventure!
 
     return await _run_scene(
         prompt,
+        tools=gm_tools,
         label="Next",
         game_id=game_id,
         scene_id=next_id,

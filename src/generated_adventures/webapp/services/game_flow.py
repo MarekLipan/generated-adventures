@@ -247,7 +247,11 @@ def get_turn_log(game_id: str, scene_id: int) -> list[LogLine]:
     if scene is None:
         return []
     return turn_log_lines(
-        scene.summary, scene.graph_log, scene.world_state, scene.action_check
+        scene.summary,
+        scene.graph_log,
+        scene.world_state,
+        scene.action_check,
+        scene.gm_rolls,
     )
 
 

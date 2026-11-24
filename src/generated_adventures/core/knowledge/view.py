@@ -484,7 +484,15 @@ def _details(
 # --- Turn log -----------------------------------------------------------------------
 
 LogKind = Literal[
-    "summary", "action", "retry", "accepted", "rejected", "problem", "ending", "context"
+    "summary",
+    "action",
+    "roll",
+    "retry",
+    "accepted",
+    "rejected",
+    "problem",
+    "ending",
+    "context",
 ]
 
 
@@ -498,6 +506,7 @@ def turn_log_lines(
     log: GraphLog | None,
     world_state: str | None = None,
     action_check: ActionCheck | None = None,
+    gm_rolls: list[str] | None = None,
 ) -> list[LogLine]:
     """What one scene did to the graph, as lines for the viewer's turn log: the
     notes on the player's action first, the WORLD STATE the scene was written
@@ -508,6 +517,7 @@ def turn_log_lines(
             LogLine(kind="action", text=f"Action check: {n.text}")
             for n in action_check.notes
         ]
+    lines += [LogLine(kind="roll", text=f"GM rolled: {r}") for r in gm_rolls or []]
     context = [LogLine(kind="context", text=world_state)] if world_state else []
     if log is None:
         return lines + context

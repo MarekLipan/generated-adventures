@@ -26,7 +26,9 @@ keeps the face and gear from their portrait.*
 - **Narration:** each scene is read aloud, with a consistent voice for every
   character who speaks.
 - **A real game:** dice checks, health, inventory and skills that change as the
-  story unfolds, and endings where the quest succeeds or the party falls.
+  story unfolds, and endings where the quest succeeds or the party falls. The
+  game master rolls too, for hidden checks and how people react to you, and the
+  game, not the storyteller, decides what its rolls mean.
 - **A story that holds together:** each adventure keeps a knowledge graph of its
   world and hidden plot, so the dead stay dead, secrets come out only once the
   party finds the clues, and the quest can't be won early.

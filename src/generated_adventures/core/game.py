@@ -7,12 +7,14 @@ scene-based story by calling the generation steps.
 """
 
 import logging
+import random
+from collections.abc import Callable
 from datetime import datetime
 
 from . import game_log, persistence
 from .generation import players, scenarios, scenes
 from .generation.actions import read_action
-from .knowledge import turns
+from .knowledge import dice, turns
 from .knowledge.actions import ActionCheck, action_catalog, check_action
 from .knowledge.context import world_state
 from .knowledge.plot import start_game_graph
@@ -242,6 +244,7 @@ async def advance_scene(game_id: str, player_action: str | None) -> Scene | None
     # takes for granted that it rules out.
     state = world_state(game_state.world_graph, last_id)
     action_check = await _check_action(game_state, last_id, player_action)
+    gm_tools, gm_rolls = _gm_dice(game_state, last_id)
 
     (
         next_scene,
@@ -262,9 +265,11 @@ async def advance_scene(game_id: str, player_action: str | None) -> Scene | None
         scale=scenario.scale or "any",
         review=_review(game_state, last_id + 1),
         action_notes=[n.text for n in action_check.notes] if action_check else [],
+        gm_tools=gm_tools,
     )
     game_state.player_actions = actions
     next_scene.world_state = state or None
+    next_scene.gm_rolls = gm_rolls
     next_scene.action_check = action_check
     _apply_turn(game_state, next_scene)
     game_state.scenes.append(next_scene)
@@ -309,6 +314,31 @@ async def _check_action(
         game.id,
     )
     return check
+
+
+def _gm_dice(game: Game, scene: int) -> tuple[list[Callable], list[str]]:
+    """The game master's dice for the next scene, and the list they record into.
+
+    The model decides when to roll; ``core.knowledge.dice`` decides what the roll
+    means, from the story graph as it stood after ``scene``.
+    """
+    rolls: list[str] = []
+
+    def hidden_check(what: str, difficulty: dice.Difficulty) -> str:
+        """Roll for something uncertain that no hero rolls for, such as whether the
+        guard notices the party. Returns success or failure: play it as it falls."""
+        rolls.append(dice.check(what, random.randint(1, 10), difficulty))
+        return rolls[-1]
+
+    def reaction_roll(character: str) -> str:
+        """Roll how a character reacts to the party when it isn't certain: a first
+        meeting, a request for help, persuasion, a bribe, a threat. Counts their
+        attitude toward the party. Returns the reaction to play."""
+        two_d6 = (random.randint(1, 6), random.randint(1, 6))
+        rolls.append(dice.reaction(game.world_graph, scene, character, two_d6))
+        return rolls[-1]
+
+    return [hidden_check, reaction_roll], rolls
 
 
 def _review(game: Game, scene_id: int):

@@ -418,6 +418,11 @@ class Scene(BaseModel):
     world_state: str | None = Field(
         None, description="The WORLD STATE the scene was written from"
     )
+    gm_rolls: list[str] = Field(
+        default_factory=list,
+        description="The game master's own rolls for this scene, with what they "
+        "decided (hidden checks, reactions)",
+    )
     action_check: ActionCheck | None = Field(
         None,
         description="What the player's action took for granted, and the notes the "

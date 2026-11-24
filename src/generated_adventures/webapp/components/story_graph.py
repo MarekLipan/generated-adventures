@@ -30,6 +30,7 @@ TurnLogSource = Callable[[int], list[LogLine]]
 LOG_STYLES: dict[str, tuple[str, str]] = {
     "summary": ("📜", "#e8e2d0"),
     "action": ("🔎", "#8ecae6"),
+    "roll": ("🎲", "#f4a261"),
     "retry": ("↻", "#ffd166"),
     "accepted": ("✓", "#7ccf7a"),
     "rejected": ("✗", "#9a9a9a"),

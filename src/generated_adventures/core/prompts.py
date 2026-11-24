@@ -870,6 +870,21 @@ CRITICAL RULES FOR HANDLING PLAYER ACTIONS:
 """
 
 
+def build_gm_dice_rules() -> str:
+    """When the game master rolls for itself, with the hidden_check and
+    reaction_roll tools."""
+    return """
+YOUR OWN DICE:
+You have two tools for what no hero rolls for. Call them before you write the scene, and
+play the result as it falls: don't soften a failure or a cold reaction.
+- reaction_roll: how a character reacts to the party when it isn't certain: a first
+  meeting, a request for help, persuasion, a bribe, a threat. It counts their attitude.
+- hidden_check: something uncertain that matters: does the guard notice the party, does
+  the rope hold, is the ferry on time. Pick easy, normal or hard.
+Don't roll for what is certain, or for a hero's own attempt: ask that hero for a
+dice_check instead."""
+
+
 def build_dice_check_resolution_rules() -> str:
     """Returns rules for resolving dice check results."""
     return """
