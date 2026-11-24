@@ -1,93 +1,24 @@
 """Table talk: an AI companion asks the game master or talks to the party first.
 
-The fake model below plays every agent. It tells them apart by the prompt: the
-game master's answer, a companion's move, or a companion's reply.
+The `scripted` fixture (tests/conftest.py) is a fake model playing every agent.
 """
 
 import asyncio
-import json
 
 import pytest
-from eval_fixture import build_fixture
-from pydantic_ai.messages import (
-    ModelResponse,
-    TextPart,
-    ToolCallPart,
-    ToolReturnPart,
-)
-from pydantic_ai.models.function import FunctionModel
-from pydantic_ai.profiles import ModelProfile
 
-from generated_adventures.core import game, llm, persistence
+from generated_adventures.core import game
 from generated_adventures.core.generation import scenes
-from generated_adventures.core.knowledge.actions import ActionReading
 from generated_adventures.core.models import GAME_MASTER, PromptType
 from generated_adventures.webapp.services import game_flow
-
-
-@pytest.fixture
-def table(monkeypatch):
-    """The evaluation game after scene 6: Bran Holt is an AI companion."""
-    scenario, saved = build_fixture()
-    saved.characters[1].played_by_ai = True
-    monkeypatch.setitem(game.games, saved.id, saved)
-    monkeypatch.setattr(game, "get_scenario_from_game", lambda game_id: scenario)
-    monkeypatch.setattr(persistence, "save_game", lambda g: None)
-
-    async def read(action, catalog):
-        return ActionReading()
-
-    monkeypatch.setattr(game, "read_action", read)
-    return saved
-
-
-class Script:
-    """A fake model: a companion's move makes ``calls`` in turn, then answers."""
-
-    def __init__(self, monkeypatch, calls: list[tuple[str, dict]]):
-        self.calls = list(calls)
-        self.prompts: dict[str, list[str]] = {"gm": [], "move": [], "reply": []}
-        self.offered: list[list[str]] = []
-        self.heard: list[str] = []  # what the tools answered
-        fake = FunctionModel(
-            self.model, profile=ModelProfile(supports_json_schema_output=True)
-        )
-        monkeypatch.setattr(llm, "get_text_model", lambda: fake)
-
-    def model(self, messages, info):
-        first = messages[0].parts[0].content
-        if first.startswith("You are the game master"):
-            self.prompts["gm"].append(first)
-            return _json(answer="Barely: you'd have to leave your pack behind.")
-        if " SAYS TO " in first:
-            self.prompts["reply"].append(first)
-            self.offered.append([t.name for t in info.function_tools])
-            return _json(reply="I'll keep Joss talking.")
-        self.prompts["move"].append(first)
-        self.offered.append([t.name for t in info.function_tools])
-        self.heard += [
-            str(p.content) for p in messages[-1].parts if isinstance(p, ToolReturnPart)
-        ]
-        if self.calls:
-            name, args = self.calls.pop(0)
-            return ModelResponse(parts=[ToolCallPart(name, args)])
-        returned = [
-            p for m in messages for p in m.parts if isinstance(p, ToolReturnPart)
-        ]
-        return _json(move=f"I climb in. ({len(returned)} answers heard)")
-
-
-def _json(**fields) -> ModelResponse:
-    return ModelResponse(parts=[TextPart(json.dumps(fields))])
-
 
 ASK = ("ask_game_master", {"question": "Is the window big enough to climb through?"})
 
 
 async def test_a_companion_asks_the_game_master_and_the_answer_is_canon(
-    table, monkeypatch
+    table, scripted, monkeypatch
 ):
-    script = Script(monkeypatch, [ASK])
+    script = scripted([ASK])
 
     move = await game.ai_move(table.id, "Bran Holt")
 
@@ -114,9 +45,9 @@ async def test_a_companion_asks_the_game_master_and_the_answer_is_canon(
     assert seen["table_talk"] == talk  # the next scene must keep to the answer
 
 
-async def test_with_no_questions_left_the_tool_is_gone(table, monkeypatch):
+async def test_with_no_questions_left_the_tool_is_gone(table, scripted):
     table.characters[1].gm_questions = 0
-    script = Script(monkeypatch, [])
+    script = scripted([])
 
     await game.ai_move(table.id, "Bran Holt")
 
@@ -124,13 +55,9 @@ async def test_with_no_questions_left_the_tool_is_gone(table, monkeypatch):
     assert "ask_game_master" not in script.prompts["move"][0]
 
 
-async def test_a_companion_talks_to_another_companion_who_answers_once(
-    table, monkeypatch
-):
+async def test_a_companion_talks_to_another_companion_who_answers_once(table, scripted):
     table.characters[0].played_by_ai = True  # Mira is an AI companion too
-    script = Script(
-        monkeypatch, [("talk_to", {"hero_name": "Mira", "message": "Distract Joss?"})]
-    )
+    script = scripted([("talk_to", {"hero_name": "Mira", "message": "Distract Joss?"})])
 
     await game.ai_move(table.id, "Bran Holt")
 
@@ -143,14 +70,14 @@ async def test_a_companion_talks_to_another_companion_who_answers_once(
     assert script.offered[1] == []  # a reply has no tools: no talking in circles
 
 
-async def test_a_companion_asks_a_person_and_waits_for_the_answer(table, monkeypatch):
+async def test_a_companion_asks_a_person_and_waits_for_the_answer(table, scripted):
     asked = []
 
     async def ask_person(speaker, hero, message):
         asked.append((speaker, hero, message))
         return "Yes, go."
 
-    Script(monkeypatch, [("talk_to", {"hero_name": "Mira Quill", "message": "Ready?"})])
+    scripted([("talk_to", {"hero_name": "Mira Quill", "message": "Ready?"})])
 
     await game.ai_move(table.id, "Bran Holt", ask_person=ask_person)
 
@@ -158,18 +85,15 @@ async def test_a_companion_asks_a_person_and_waits_for_the_answer(table, monkeyp
     assert table.scenes[-1].table_talk[0].reply == "Yes, go."
 
 
-async def test_without_a_way_to_ask_people_only_companions_are_offered(
-    table, monkeypatch
-):
-    script = Script(monkeypatch, [])
+async def test_without_a_way_to_ask_people_only_companions_are_offered(table, scripted):
+    script = scripted([])
     await game.ai_move(table.id, "Bran Holt")  # Mira is played by a person
     assert "talk_to" not in script.offered[0]
 
 
-async def test_talking_to_someone_not_in_the_party_is_sent_back(table, monkeypatch):
+async def test_talking_to_someone_not_in_the_party_is_sent_back(table, scripted):
     table.characters[0].played_by_ai = True
-    script = Script(
-        monkeypatch,
+    script = scripted(
         [("talk_to", {"hero_name": "Marra", "message": "Hello?"})],
     )
 
@@ -179,10 +103,10 @@ async def test_talking_to_someone_not_in_the_party_is_sent_back(table, monkeypat
     assert table.scenes[-1].table_talk == []
 
 
-async def test_talk_stops_after_its_limit_in_one_move(table, monkeypatch):
+async def test_talk_stops_after_its_limit_in_one_move(table, scripted):
     table.characters[0].played_by_ai = True
     talk = ("talk_to", {"hero_name": "Mira Quill", "message": "And now?"})
-    script = Script(monkeypatch, [talk] * game.TALKS_PER_MOVE)
+    script = scripted([talk] * game.TALKS_PER_MOVE)
 
     await game.ai_move(table.id, "Bran Holt")
 
@@ -190,8 +114,8 @@ async def test_talk_stops_after_its_limit_in_one_move(table, monkeypatch):
     assert "talk_to" in moves[0] and "talk_to" not in moves[-1]
 
 
-async def test_a_person_asks_the_game_master_from_the_same_bank(table, monkeypatch):
-    Script(monkeypatch, [])
+async def test_a_person_asks_the_game_master_from_the_same_bank(table, scripted):
+    scripted([])
     mira = table.characters[0]
     mira.gm_questions = 1
 
@@ -216,8 +140,8 @@ def test_questions_refill_every_few_scenes_up_to_the_cap(table):
 # --- The move belongs to the game, not to a browser tab ------------------------------
 
 
-async def test_two_pages_asking_for_a_move_get_the_same_one(table, monkeypatch):
-    script = Script(monkeypatch, [])
+async def test_two_pages_asking_for_a_move_get_the_same_one(table, scripted):
+    script = scripted([])
 
     first, second = await asyncio.gather(
         game_flow.ai_move(table.id, "Bran Holt"),
@@ -228,8 +152,8 @@ async def test_two_pages_asking_for_a_move_get_the_same_one(table, monkeypatch):
     assert len(script.prompts["move"]) == 1  # one move, not two
 
 
-async def test_a_question_for_a_person_waits_until_answered(table, monkeypatch):
-    Script(monkeypatch, [("talk_to", {"hero_name": "Mira", "message": "Ready?"})])
+async def test_a_question_for_a_person_waits_until_answered(table, scripted):
+    scripted([("talk_to", {"hero_name": "Mira", "message": "Ready?"})])
     move = asyncio.create_task(game_flow.ai_move(table.id, "Bran Holt"))
     scene = table.scenes[-1]
     while not game_flow.waiting_for_person(table.id, scene.id, 0):

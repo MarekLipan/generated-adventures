@@ -310,22 +310,7 @@ async def start_adventure(main_container, game_id: str):
                     prompt_text = prompt.prompt_text
                     target_character = prompt.target_character
 
-                # Resolve concrete target(s). There is no faceless "party" actor:
-                # every prompt is addressed to specific named character(s). If the
-                # model left the target unset, fall back to the whole roster so each
-                # player still acts as their own character (and a solo player is
-                # always addressed by name, never as "the Party").
-                party_names = [
-                    c.name for c in (game_state.characters if game_state else [])
-                ]
-                targets = list(getattr(prompt, "target_characters", None) or [])
-                targets = [t for t in targets if t]
-                if not targets and target_character:
-                    targets = [target_character]
-                if not targets:
-                    targets = party_names
-                if not targets:
-                    targets = ["You"]
+                targets = game_flow.prompt_targets(game_id)
                 is_multi = len(targets) > 1
 
                 # Display the prompt, addressed to the concrete character(s)
@@ -422,31 +407,19 @@ async def start_adventure(main_container, game_id: str):
                 async def on_submit(_e=None, chosen=None):
                     # A party_choice submits the picked option directly.
                     if chosen is not None:
-                        player_action = chosen
-                    # Handle multi-character prompts (dice checks or actions)
-                    elif character_dice_inputs:
-                        # Format: "CharacterName1: value, CharacterName2: value"
-                        responses = []
-                        for char_name, input_field in character_dice_inputs.items():
-                            if input_field.value is not None:
-                                # For dice checks, convert to int; for actions, keep as string
-                                value = (
-                                    int(input_field.value)
-                                    if prompt_type == "dice_check"
-                                    else input_field.value
-                                )
-                                responses.append(f"{char_name}: {value}")
-                        player_action = ", ".join(responses) if responses else ""
+                        moves = {targets[0]: chosen}
                     else:
-                        player_input = action_input.value
-
-                        # Format the input based on type
-                        if prompt_type == "dialogue" and player_input:
-                            player_action = f'"{player_input}"'
-                        elif prompt_type == "dice_check" and player_input is not None:
-                            player_action = str(int(player_input))
-                        else:
-                            player_action = player_input
+                        fields = character_dice_inputs or {targets[0]: action_input}
+                        moves = {
+                            name: str(
+                                int(field.value)
+                                if prompt_type == "dice_check"
+                                else field.value
+                            )
+                            for name, field in fields.items()
+                            if field is not None and field.value not in (None, "")
+                        }
+                    player_action = game_flow.party_action(prompt_type, targets, moves)
 
                     # Show loading indicator
                     show_loading(
@@ -457,7 +430,7 @@ async def start_adventure(main_container, game_id: str):
 
                     try:
                         next_scene = await game_flow.advance_scene(
-                            game_id, player_action
+                            game_id, player_action, answering=scene.id
                         )
                         if next_scene:
                             render_scene(next_scene)
@@ -468,6 +441,12 @@ async def start_adventure(main_container, game_id: str):
                                 ui.label("No further scenes.").classes(
                                     "loading-message mt-2"
                                 )
+                    except game_flow.TurnTaken as e:
+                        # Another tab or the MCP seat played this turn first.
+                        ui.notify(str(e), type="info")
+                        latest = game_flow.get_current_scene(game_id)
+                        if latest:
+                            render_scene(latest)
                     except Exception as e:
                         show_api_error(
                             main_container,

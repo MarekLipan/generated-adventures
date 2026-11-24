@@ -12,10 +12,14 @@ import asyncio
 import pathlib
 
 from generated_adventures.core import game, game_log, llm, media, persistence, prompts
-from generated_adventures.core.generation import characters, recap, scenarios
+from generated_adventures.core.generation import characters, players, recap, scenarios
 from generated_adventures.core.knowledge import sample
 from generated_adventures.core.knowledge.graph import WorldGraph
-from generated_adventures.core.knowledge.view import LogLine, turn_log_lines
+from generated_adventures.core.knowledge.view import (
+    LogLine,
+    party_map_text,
+    turn_log_lines,
+)
 from generated_adventures.core.models import (
     Character,
     Game,
@@ -24,6 +28,7 @@ from generated_adventures.core.models import (
     RecapResponse,
     ScenarioTemplate,
     Scene,
+    TableTalk,
 )
 from generated_adventures.core.names import npc_names_match
 
@@ -211,9 +216,53 @@ def get_current_scene(game_id: str) -> Scene | None:
     return game.get_current_scene(game_id)
 
 
-async def advance_scene(game_id: str, player_action: str) -> Scene | None:
-    with game_log.for_game(game_id):
-        return await game.advance_scene(game_id, player_action)
+class TurnTaken(Exception):
+    """The scene a turn answered is no longer the current one: someone else (a
+    second tab, or a player at the MCP seat) already played it."""
+
+
+# One turn at a time per game, from the browser or the MCP seat.
+_turn_locks: dict[str, asyncio.Lock] = {}
+
+
+async def advance_scene(
+    game_id: str, player_action: str, answering: int
+) -> Scene | None:
+    """Play the party's action as the answer to scene ``answering``; raises
+    TurnTaken when that scene has already been answered."""
+    async with _turn_locks.setdefault(game_id, asyncio.Lock()):
+        current = game.get_current_scene(game_id)
+        if current is None or current.id != answering:
+            raise TurnTaken(
+                f"Scene {answering} was already answered; the story is at scene "
+                f"{current.id if current else 0}."
+            )
+        with game_log.for_game(game_id):
+            return await game.advance_scene(game_id, player_action)
+
+
+def prompt_targets(game_id: str) -> list[str]:
+    """The heroes the current prompt is for. There is no faceless "party" actor:
+    without a target the whole party acts, each hero for itself."""
+    state = game.get_game_state(game_id)
+    scene = game.get_current_scene(game_id)
+    prompt = scene.prompt if scene else None
+    targets = [t for t in (prompt.target_characters or []) if t] if prompt else []
+    if not targets and prompt and prompt.target_character:
+        targets = [prompt.target_character]
+    return targets or [c.name for c in (state.characters if state else [])] or ["You"]
+
+
+def party_action(prompt_type: str, targets: list[str], moves: dict[str, str]) -> str:
+    """The heroes' moves as the one action the game master answers: a party
+    choice is the option itself, several heroes are "Name: move, Name: move", and
+    a single hero's line of dialogue is quoted."""
+    if prompt_type == "party_choice":
+        return next(iter(moves.values()), "")
+    if len(targets) > 1:
+        return ", ".join(f"{t}: {moves[t]}" for t in targets if moves.get(t))
+    move = moves.get(targets[0], "")
+    return f'"{move}"' if prompt_type == "dialogue" and move else move
 
 
 def ai_heroes(game_id: str, targets: list[str]) -> list[str]:
@@ -232,6 +281,13 @@ _waiting: dict[tuple[str, int, int], asyncio.Future[str]] = {}
 async def ai_move(game_id: str, hero_name: str) -> str | None:
     """An AI companion's answer to the current prompt. It may first ask the game
     master or talk to the party; a person answers through answer_person."""
+    task = start_ai_move(game_id, hero_name)
+    return await asyncio.shield(task) if task else None
+
+
+def start_ai_move(game_id: str, hero_name: str) -> asyncio.Task[str | None] | None:
+    """Start an AI companion's move without waiting for it, or find the one
+    already under way."""
     scene = game.get_current_scene(game_id)
     if scene is None:
         return None
@@ -240,7 +296,29 @@ async def ai_move(game_id: str, hero_name: str) -> str | None:
     if task is None or (task.done() and task.exception() is not None):
         task = asyncio.create_task(_ai_move(game_id, hero_name))
         _moves[key] = task
-    return await asyncio.shield(task)
+    return task
+
+
+def ai_move_status(game_id: str, hero_name: str) -> str | None:
+    """The finished move of an AI companion on the current scene; None while it
+    is still deciding or hasn't started."""
+    scene = game.get_current_scene(game_id)
+    task = _moves.get((game_id, scene.id, hero_name)) if scene else None
+    if task is None or not task.done() or task.exception() is not None:
+        return None
+    return task.result()
+
+
+def waiting_questions(game_id: str) -> list[int]:
+    """Table talk entries on the current scene waiting for a person's answer."""
+    scene = game.get_current_scene(game_id)
+    if scene is None:
+        return []
+    return [
+        i
+        for i in range(len(scene.table_talk))
+        if waiting_for_person(game_id, scene.id, i)
+    ]
 
 
 async def _ai_move(game_id: str, hero_name: str) -> str | None:
@@ -357,6 +435,25 @@ def get_sample_story_graph() -> tuple[WorldGraph, int]:
 def load_game(game_id: str) -> Game | None:
     """Load a saved game from disk into memory."""
     return game.load_game(game_id)
+
+
+def open_game(game_id: str) -> Game | None:
+    """The game in memory, or loaded from disk if no one has it open."""
+    return game.get_game_state(game_id) or game.load_game(game_id)
+
+
+def party_view(game_id: str) -> tuple[str, list[str]] | None:
+    """What every player may see beside the scene: the story map as text (only
+    what the party has found) and the party's character sheets."""
+    state = game.get_game_state(game_id)
+    if state is None or not state.scenes:
+        return None
+    story_map = party_map_text(state.world_graph, state.scenes[-1].id)
+    return story_map, [players.character_sheet(c) for c in state.characters]
+
+
+def format_table_talk(entries: list[TableTalk]) -> str:
+    return prompts.format_table_talk(entries)
 
 
 def list_saved_games() -> list[tuple[str, str, str]]:

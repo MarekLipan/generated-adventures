@@ -1,10 +1,15 @@
 """Shared test fixtures."""
 
+import json
+
 import pytest
+from eval_fixture import build_fixture
+from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart, ToolReturnPart
 from pydantic_ai.models.function import FunctionModel
 from pydantic_ai.profiles import ModelProfile
 
-from generated_adventures.core import game_log, llm
+from generated_adventures.core import game, game_log, llm, persistence
+from generated_adventures.core.knowledge.actions import ActionReading
 from generated_adventures.core.models import Character
 
 
@@ -76,3 +81,68 @@ def fake_llm(monkeypatch):
         return prompts
 
     return install
+
+
+# --- The table: the eval game with an AI companion, and a scripted model ----------
+
+
+@pytest.fixture
+def table(monkeypatch):
+    """The evaluation game after scene 6: Bran Holt is an AI companion."""
+    scenario, saved = build_fixture()
+    saved.characters[1].played_by_ai = True
+    monkeypatch.setitem(game.games, saved.id, saved)
+    monkeypatch.setattr(game, "get_scenario_from_game", lambda game_id: scenario)
+    monkeypatch.setattr(persistence, "save_game", lambda g: None)
+
+    async def read(action, catalog):
+        return ActionReading()
+
+    monkeypatch.setattr(game, "read_action", read)
+    return saved
+
+
+class Script:
+    """A fake model: a companion's move makes ``calls`` in turn, then answers."""
+
+    def __init__(self, monkeypatch, calls: list[tuple[str, dict]]):
+        self.calls = list(calls)
+        self.prompts: dict[str, list[str]] = {"gm": [], "move": [], "reply": []}
+        self.offered: list[list[str]] = []
+        self.heard: list[str] = []  # what the tools answered
+        fake = FunctionModel(
+            self.model, profile=ModelProfile(supports_json_schema_output=True)
+        )
+        monkeypatch.setattr(llm, "get_text_model", lambda: fake)
+
+    def model(self, messages, info):
+        first = messages[0].parts[0].content
+        if first.startswith("You are the game master"):
+            self.prompts["gm"].append(first)
+            return _json(answer="Barely: you'd have to leave your pack behind.")
+        if " SAYS TO " in first:
+            self.prompts["reply"].append(first)
+            self.offered.append([t.name for t in info.function_tools])
+            return _json(reply="I'll keep Joss talking.")
+        self.prompts["move"].append(first)
+        self.offered.append([t.name for t in info.function_tools])
+        self.heard += [
+            str(p.content) for p in messages[-1].parts if isinstance(p, ToolReturnPart)
+        ]
+        if self.calls:
+            name, args = self.calls.pop(0)
+            return ModelResponse(parts=[ToolCallPart(name, args)])
+        returned = [
+            p for m in messages for p in m.parts if isinstance(p, ToolReturnPart)
+        ]
+        return _json(move=f"I climb in. ({len(returned)} answers heard)")
+
+
+def _json(**fields) -> ModelResponse:
+    return ModelResponse(parts=[TextPart(json.dumps(fields))])
+
+
+@pytest.fixture
+def scripted(monkeypatch):
+    """Install a Script as the text model: script(calls) -> the Script."""
+    return lambda calls: Script(monkeypatch, calls)

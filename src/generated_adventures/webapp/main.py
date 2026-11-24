@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -18,6 +19,7 @@ from .components.resume import resume_game
 # Component imports (UI flow steps)
 from .components.scenarios import show_scenarios
 from .components.story_graph import render_story_graph_page
+from .mcp_seat import seat
 
 # Show INFO logs from the game modules alongside Uvicorn's own output.
 logging.basicConfig(level=logging.INFO, format="%(levelname)s:%(name)s:%(message)s")
@@ -26,7 +28,18 @@ logging.getLogger("google_genai.models").setLevel(logging.WARNING)
 game_log.setup_app_log()
 logger = logging.getLogger(__name__)
 
-app = FastAPI()
+# A seat at the table for MCP clients such as Claude: /seat/mcp (see mcp_seat).
+seat_app = seat.streamable_http_app()
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    async with seat.session_manager.run():
+        yield
+
+
+app = FastAPI(lifespan=lifespan)
+app.mount("/seat", seat_app)
 
 # Mount static files directory for character images
 # Generated media (portraits, scenes, narration). Saved games store URLs under

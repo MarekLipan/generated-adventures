@@ -45,6 +45,9 @@ keeps the face and gear from their portrait.*
   seen for itself, so it never spoils the plot.
 - **Pick up later:** games save after every turn; a narrated recap catches you up
   when you come back. Character sheets export to PDF.
+- **A seat for Claude:** play a hero from Claude, or any MCP client, while the
+  game runs. It sees what a player sees and nothing more: there is no tool for
+  the plot.
 
 ## How it works
 
@@ -117,6 +120,20 @@ device on your network, or `--reload` while developing.
 To render images on a desktop GPU while playing on a laptop, run
 `uv run adventures-image-server` on the desktop. See
 [docs/image-server.md](docs/image-server.md).
+
+**Play from Claude.** While the game runs, it serves an MCP "seat at the table"
+at `http://127.0.0.1:8000/seat/mcp`. Start a game in the browser, then connect
+Claude and ask it to play:
+
+```bash
+claude mcp add --transport http adventures-seat http://127.0.0.1:8000/seat/mcp
+```
+
+For Claude Desktop, add a server that runs `npx mcp-remote
+http://127.0.0.1:8000/seat/mcp`. The seat plays the people's heroes: it looks at
+the table, may ask the game master a question or talk to an AI companion, and
+takes the turn. AI companions still play their own heroes, dice are rolled by
+the game, and a turn can only be played once, from the browser or the seat.
 
 ## Performance
 
