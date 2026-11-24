@@ -141,7 +141,13 @@ def _render_part(part) -> str:
 # about two minutes. This cap ends such a reply after about 30 seconds.
 MAX_OUTPUT_TOKENS = 16_384
 
-# A busy or rate-limited API (429, 500, 503): wait, then try again, backing off.
+# A busy or rate-limited API: wait, then try again, backing off. Each status with
+# what it means, for the error the player sees when the retries run out.
+BUSY_STATUSES = {
+    429: "has hit its rate limit or used up its daily quota",
+    500: "had an internal error",
+    503: "is overloaded",
+}
 MAX_RETRIES = 5
 RETRY_DELAY = 3  # seconds
 RETRY_BACKOFF = 2
@@ -159,21 +165,35 @@ class GenerationError(RuntimeError):
     """The text model kept returning replies the game can't use."""
 
 
+class ModelUnavailableError(RuntimeError):
+    """The text model's API kept turning requests away: busy, rate-limited or out of
+    quota. Nothing is wrong with the game; trying again later helps."""
+
+
 async def call_with_retries(func: Callable, *args, **kwargs) -> Any:
     """Call an agent, retrying a busy API and asking again after an unusable reply
     or a request that took longer than REQUEST_TIMEOUT."""
     delay = RETRY_DELAY
     busy = 0
     unusable = 0
+    started = time.monotonic()
     while True:
         try:
             return await asyncio.wait_for(func(*args, **kwargs), REQUEST_TIMEOUT)
         except (ServerError, ClientError) as e:
             status = getattr(e, "status_code", None) or getattr(e, "code", None)
-            busy += 1
-            if status not in (429, 500, 503) or busy >= MAX_RETRIES:
-                logger.error(f"API error {status} after {busy} attempt(s): {e}")
+            if status not in BUSY_STATUSES:
+                logger.error(f"API error {status}: {e}")
                 raise
+            busy += 1
+            if busy >= MAX_RETRIES:
+                waited = _duration(time.monotonic() - started)
+                message = (
+                    f"{settings.LLM_MODEL} {BUSY_STATUSES[status]} (HTTP {status}): "
+                    f"gave up after {busy + unusable} tries over {waited}."
+                )
+                logger.error(f"{message} Last reply: {e}")
+                raise ModelUnavailableError(message) from e
             logger.warning(
                 f"API error {status} ({busy}/{MAX_RETRIES}), retrying in {delay}s"
             )
@@ -194,8 +214,13 @@ async def call_with_retries(func: Callable, *args, **kwargs) -> Any:
             if unusable >= MAX_ATTEMPTS:
                 raise GenerationError(
                     f"The text model returned no usable reply {unusable} times "
-                    "in a row."
+                    f"in a row (the last: {problem})."
                 ) from e
             logger.warning(
                 f"Unusable reply ({unusable}/{MAX_ATTEMPTS}), asking again: {problem}"
             )
+
+
+def _duration(seconds: float) -> str:
+    minutes, rest = divmod(round(seconds), 60)
+    return f"{minutes} min {rest} s" if minutes else f"{rest} s"

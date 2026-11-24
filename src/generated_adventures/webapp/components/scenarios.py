@@ -9,7 +9,7 @@ from generated_adventures.webapp.utils import show_api_error, show_loading
 
 from .hero_creation import start_hero_creation
 
-logger = logging.getLogger()
+logger = logging.getLogger(__name__)
 
 
 async def show_scenarios(main_container, game_id: str):
@@ -138,7 +138,6 @@ async def generate_and_add_new_scenario(
         await show_scenarios(main_container, game_id)
 
     except Exception as e:
-        logger.error(f"Error generating new scenario: {e}", exc_info=True)
         show_api_error(
             main_container,
             error=e,

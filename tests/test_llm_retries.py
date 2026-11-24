@@ -7,12 +7,13 @@ recorded without its scene.
 
 import pytest
 from eval_fixture import build_fixture
-from google.genai.errors import ClientError
+from google.genai.errors import ClientError, ServerError
 from pydantic_ai.exceptions import UnexpectedModelBehavior
 from pydantic_ai.messages import ModelResponse, TextPart
 
 from generated_adventures.core import game, llm, persistence
 from generated_adventures.core.generation import scenes
+from generated_adventures.core.knowledge.actions import ActionReading
 from generated_adventures.core.models import GeneratedScene, PromptType
 
 
@@ -72,6 +73,33 @@ async def test_a_busy_api_is_retried_but_a_bad_request_is_not(monkeypatch):
     assert len(calls) == 1
 
 
+async def test_an_api_that_stays_busy_says_so_and_counts_every_try(monkeypatch):
+    monkeypatch.setattr(llm, "RETRY_DELAY", 0)
+    monkeypatch.setattr(llm.settings, "LLM_MODEL", "gemini-test")
+    overloaded: Exception = ServerError(
+        503, {"error": {"message": "high demand", "status": "UNAVAILABLE"}}
+    )
+    hung: Exception = UnexpectedModelBehavior("nothing usable")
+    # Like the outage of 2026-11-24: five 503s, and one try with nothing usable.
+    call, calls = _flaky([overloaded] * 3 + [hung] + [overloaded] * 2)
+    with pytest.raises(llm.ModelUnavailableError) as raised:
+        await llm.call_with_retries(call)
+    assert len(calls) == 6
+    assert str(raised.value).startswith(
+        "gemini-test is overloaded (HTTP 503): gave up after 6 tries over"
+    )
+
+
+def test_the_error_panel_tells_a_busy_api_from_bad_replies_and_bugs():
+    from generated_adventures.webapp.services import game_flow
+
+    busy = game_flow.failure_hint(llm.ModelUnavailableError("overloaded"))
+    unusable = game_flow.failure_hint(llm.GenerationError("no usable reply"))
+    assert busy is not None and "wait a few minutes" in busy
+    assert unusable is not None and "replies the game can't use" in unusable
+    assert game_flow.failure_hint(KeyError("value")) is None
+
+
 async def test_agent_caps_the_reply_and_does_not_send_it_back(monkeypatch):
     from pydantic_ai.models.function import FunctionModel
     from pydantic_ai.profiles import ModelProfile
@@ -95,11 +123,16 @@ async def test_agent_caps_the_reply_and_does_not_send_it_back(monkeypatch):
 
 @pytest.fixture
 def fixture_game(monkeypatch):
-    """The evaluation save, in memory, with saving switched off."""
+    """The evaluation save, in memory, with saving and the action reader switched off."""
     scenario, saved = build_fixture()
     monkeypatch.setitem(game.games, saved.id, saved)
     monkeypatch.setattr(game, "get_scenario_from_game", lambda game_id: scenario)
     monkeypatch.setattr(persistence, "save_game", lambda g: None)
+
+    async def read(action, catalog):
+        return ActionReading()
+
+    monkeypatch.setattr(game, "read_action", read)
     return saved
 
 

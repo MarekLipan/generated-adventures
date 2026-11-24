@@ -22,7 +22,7 @@ from generated_adventures.webapp.utils import show_api_error, show_loading
 from .character_display import render_character_cards
 from .party import show_character_overview
 
-logger = logging.getLogger()
+logger = logging.getLogger(__name__)
 
 _NAME_TITLE_WORDS = {"the", "of", "a", "an", "and"}
 
@@ -137,7 +137,6 @@ async def _on_style_chosen(
             game_id=game_id,
         )
     except Exception as e:
-        logger.error(f"Error generating archetypes: {e}", exc_info=True)
         show_api_error(
             main_container,
             error=e,
@@ -348,7 +347,6 @@ async def _do_generate_hero(
             scale=(scenario.scale if scenario else "") or "any",
         )
     except Exception as e:
-        logger.error(f"Error generating hero: {e}", exc_info=True)
         show_api_error(
             main_container,
             error=e,

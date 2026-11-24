@@ -17,6 +17,21 @@ def isolated_logs(tmp_path, monkeypatch):
     return log_dir
 
 
+@pytest.fixture(autouse=True)
+def no_real_text_model(request, monkeypatch):
+    """Only tests marked live reach the real text model; the rest stub it (fake_llm)
+    or the step that calls it, so a test run spends no quota and needs no network."""
+    if request.node.get_closest_marker("live"):
+        return
+
+    def refuse():
+        raise RuntimeError(
+            "This test called the real text model: stub it, or mark the test live."
+        )
+
+    monkeypatch.setattr(llm, "get_text_model", refuse)
+
+
 @pytest.fixture
 def make_character():
     """Build a valid Character; pass keyword overrides for the fields under test."""

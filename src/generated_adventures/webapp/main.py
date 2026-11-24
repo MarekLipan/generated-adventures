@@ -21,6 +21,8 @@ from .components.story_graph import render_story_graph_page
 
 # Show INFO logs from the game modules alongside Uvicorn's own output.
 logging.basicConfig(level=logging.INFO, format="%(levelname)s:%(name)s:%(message)s")
+# The Gemini SDK logs "AFC is enabled" before every request; httpx already logs each.
+logging.getLogger("google_genai.models").setLevel(logging.WARNING)
 game_log.setup_app_log()
 logger = logging.getLogger(__name__)
 

@@ -8,7 +8,7 @@ from generated_adventures.webapp.services import game_flow
 from .adventure import start_adventure
 from .character_display import render_character_cards
 
-logger = logging.getLogger()
+logger = logging.getLogger(__name__)
 
 
 def show_character_overview(main_container, game_id: str):

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import pathlib
 
-from generated_adventures.core import game, game_log, media, persistence, prompts
+from generated_adventures.core import game, game_log, llm, media, persistence, prompts
 from generated_adventures.core.generation import characters, recap, scenarios
 from generated_adventures.core.knowledge import sample
 from generated_adventures.core.knowledge.graph import WorldGraph
@@ -314,3 +314,22 @@ async def generate_recap_voiceover(
 ) -> pathlib.Path | None:
     """Narrate a recap; returns the audio file, or None if narration is unavailable."""
     return await media.generate_recap_voiceover(game_id, scene_id, recap_text)
+
+
+# --- Failures ---------------------------------------------------------------------
+
+
+def failure_hint(error: Exception) -> str | None:
+    """What a known text-model failure means for the players; None for anything else,
+    which is a bug in the game."""
+    if isinstance(error, llm.ModelUnavailableError):
+        return (
+            "The AI service is turning requests away right now. That's on its side, "
+            "not the game's. Nothing was lost: wait a few minutes, then try again."
+        )
+    if isinstance(error, llm.GenerationError):
+        return (
+            "The AI kept sending back replies the game can't use. Nothing was lost, "
+            "so you can try again."
+        )
+    return None

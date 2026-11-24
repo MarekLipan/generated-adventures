@@ -227,7 +227,7 @@ async def play(
                 record = {"arm": arm, "run": run} | await play_probe(
                     probe, meter, no_graph
                 )
-                overloaded = "503 UNAVAILABLE" in str(record["error"])
+                overloaded = "(HTTP 503)" in str(record["error"])
                 if not overloaded or outages + 1 >= OUTAGE_TRIES:
                     break
                 outages += 1
