@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "adventures-desk": {
+      "type": "stdio",
+      "command": "uv",
+      "args": ["run", "--quiet", "adventures-desk"]
+    }
+  }
+}

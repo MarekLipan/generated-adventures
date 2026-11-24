@@ -142,12 +142,21 @@ uv run lint-imports            # architecture rules (docs/architecture.md)
 
 CI runs all of these on every push.
 
+**The GM's desk** is an MCP server for debugging with an AI assistant. Claude Code
+picks it up from `.mcp.json`; ask it "why did the game master let the party cross
+the bridge in scene 7?" and it reads the scene's full record, the story graph at
+that scene and the exact model prompts and replies, from your saves or the
+eval's. It is read-only and text only, and it shows spoilers. Run it by hand
+with `uv run adventures-desk`.
+
 ```
 src/generated_adventures/
   core/              game engine: state, generation, prompts, media, model backends
-    generation/      LLM steps: scenarios, characters, scenes, actions, recap
+    generation/      LLM steps: scenarios, characters, scenes, actions, players, gm, recap
+    knowledge/       the story knowledge graph and its rules
   webapp/            NiceGUI UI and the service layer it calls
   image_server.py    optional local image server
+  mcp_desk.py        the GM's desk: MCP tools for debugging games and eval runs
 tests/
 scripts/             benchmark_images.py; eval_*.py: the LLM evaluation
 docs/

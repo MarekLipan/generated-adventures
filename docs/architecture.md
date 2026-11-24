@@ -238,6 +238,7 @@ All code lives in `src/generated_adventures/`.
 | `core/tts_backends.py`, `core/voice_casting.py` | Kokoro and Gemini narration; a consistent voice per character. |
 | `core/persistence.py`, `core/models.py`, `core/config.py` | JSON saves, the pydantic data models, and settings from `.env`. |
 | `image_server.py` | Optional local image server that keeps the image model loaded, on this machine or another one on your network. |
+| `mcp_desk.py` | The GM's desk: a read-only MCP server (stdio, registered in `.mcp.json`) that lets an AI assistant debug games and eval runs: a scene's full record, the story graph at any scene, the model calls of a turn, eval results. Text only, never pictures. |
 
 ## Rules
 
