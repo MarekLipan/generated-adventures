@@ -24,6 +24,7 @@ from generated_adventures.core.models import (
     ScenarioTemplate,
     Scene,
 )
+from generated_adventures.core.names import npc_names_match
 
 # Where uploaded player photos are stored (served at /static/photos/...).
 
@@ -214,7 +215,7 @@ async def advance_scene(game_id: str, player_action: str) -> Scene | None:
         return await game.advance_scene(game_id, player_action)
 
 
-# --- Story graph (debug viewer) -----------------------------------------------------
+# --- Story graph (debug viewer) and story map -----------------------------------------
 
 
 def get_story_graph(game_id: str) -> tuple[WorldGraph, int] | None:
@@ -236,6 +237,40 @@ def get_turn_log(game_id: str, scene_id: int) -> list[LogLine]:
     return turn_log_lines(
         scene.summary, scene.graph_log, scene.world_state, scene.action_check
     )
+
+
+def get_story_map_portraits(game_id: str) -> dict[str, str]:
+    """An image URL per graph node for the players' story map: NPC portraits and
+    item pictures matched by name, and for each place the picture of the latest
+    scene set there."""
+    game_state = game.get_game_state(game_id) or game.load_game(game_id)
+    if game_state is None:
+        return {}
+    scene_at: dict[str, str] = {}
+    for scene in game_state.scenes:
+        place = scene.location_reference
+        if place and scene.image_path:
+            scene_at[place.location_id] = scene.image_path
+    assets = list(game_state.assets.values())
+    portraits: dict[str, str] = {}
+    for node in game_state.world_graph.nodes.values():
+        names = [node.name, *node.aliases]
+        image = None
+        if node.type in ("npc", "item"):
+            kind = "npc" if node.type == "npc" else "object"
+            image = next(
+                (
+                    a.image_path
+                    for a in assets
+                    if a.type == kind and any(npc_names_match(n, a.name) for n in names)
+                ),
+                None,
+            )
+        elif node.type == "location":
+            image = scene_at.get(node.id)
+        if image:
+            portraits[node.id] = image
+    return portraits
 
 
 def get_sample_story_graph() -> tuple[WorldGraph, int]:

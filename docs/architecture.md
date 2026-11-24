@@ -11,7 +11,7 @@ flowchart TD
     Browser["Browser"] --> UI
 
     subgraph web["webapp: NiceGUI UI"]
-        UI["components/<br/>scenario picker, hero creation,<br/>adventure, recap"]
+        UI["components/<br/>scenario picker, hero creation,<br/>adventure, recap, story map"]
         Flow["services/game_flow<br/>the UI's entry point into the engine"]
         UI --> Flow
     end

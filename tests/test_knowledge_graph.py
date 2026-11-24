@@ -11,6 +11,7 @@ from generated_adventures.core.knowledge.view import (
     build_view,
     hero_positions,
     layout,
+    view_layout,
 )
 from generated_adventures.core.models import Game
 
@@ -241,6 +242,41 @@ def test_party_view_hides_what_the_party_has_not_discovered():
     assert not any("Hidden:" in line for n in party.nodes for line in n.details)
 
 
+def test_party_view_shows_only_what_the_party_saw_for_itself():
+    """The story map must not give the plot away through edges, status or layout."""
+    g = sample_graph()
+    party = build_view(g, CURRENT_SCENE, "party")
+    relations = {e.relation for e in party.edges}
+    # Voss and the Tidewardens are both known, but membership, attitudes, who
+    # knows what and NPC whereabouts would all hint at the plot.
+    assert relations <= {"connected_to", "found_via", "reveals", "points_to"} | {
+        "found_at",
+        "located_in",
+    }
+    assert all(
+        g.nodes[e.source].type == "hero"
+        for e in party.edges
+        if e.relation == "located_in"
+    )
+    nodes = {n.id: n for n in party.nodes}
+    # Isolde died off-screen in scene 5; the party saw the bridge burn in scene 4.
+    assert nodes["isolde"].status == "alive"
+    assert nodes["bridge"].status == "burned"
+    assert "Last seen: burned" in nodes["bridge"].details
+    # Nothing marks her as news in the scene she died.
+    assert not {n.id: n for n in build_view(g, 5, "party").nodes}["isolde"].changed
+    assert not any(n.revealable for n in party.nodes)
+    # People are placed where the party met them.
+    met = {(e.source, e.target) for e in party.edges if e.relation == "found_at"}
+    assert {("voss", "docks"), ("isolde", "customs"), ("joss", "lighthouse")} <= met
+
+
+def test_the_story_map_is_laid_out_from_the_party_view_alone():
+    party = build_view(sample_graph(), CURRENT_SCENE, "party")
+    positions = view_layout(party)
+    assert set(positions) == {n.id for n in party.nodes if n.type != "hero"}
+
+
 def test_view_at_an_earlier_scene():
     g = sample_graph()
     before = {n.id: n for n in build_view(g, 4).nodes}
@@ -286,3 +322,28 @@ def test_heroes_follow_the_party_between_scenes():
         positions["lighthouse"][0] - HERO_OFFSET
     )
     assert at_docks["mira"][1] != at_docks["bran"][1]
+
+
+def test_the_story_map_finds_a_picture_for_each_node(monkeypatch):
+    from eval_fixture import build_fixture
+
+    from generated_adventures.core import game
+    from generated_adventures.webapp.services import game_flow
+
+    _, saved = build_fixture()
+    saved.characters[0].image_path = "/static/mira.png"
+    by_name = {a.name: a for a in saved.assets.values()}
+    by_name["Old Maren"].name = "old maren"  # naming drift still matches
+    by_name["Old Maren"].image_path = "/static/maren.png"
+    by_name["Signal Lantern"].image_path = "/static/lantern.png"
+    saved.scenes[0].image_path = "/static/docks-1.png"
+    saved.scenes[4].image_path = "/static/docks-5.png"
+    monkeypatch.setitem(game.games, saved.id, saved)
+
+    portraits = game_flow.get_story_map_portraits(saved.id)
+
+    assert portraits == {  # heroes aren't drawn on the map
+        "maren": "/static/maren.png",
+        "lantern": "/static/lantern.png",
+        "docks": "/static/docks-5.png",  # the latest scene there
+    }

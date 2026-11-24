@@ -1,7 +1,9 @@
-"""What the graph viewer draws: plain node and edge lists, with no UI code.
+"""What the graph viewer and the story map draw: plain node and edge lists, with no
+UI code.
 
-The DM view shows everything. The party view shows only what the party has
-discovered, which is what a player-facing story map would show.
+The DM view shows everything. The party view is what the players' story map
+shows: only what the party has seen for itself (see ``_party_edges`` and
+``_seen_status``), so it never gives the plot away.
 """
 
 import math
@@ -23,6 +25,8 @@ Position = tuple[float, float]
 LAYOUT_SPACING = 2.2
 # How far heroes sit from the party's location, in layout units (about [-1, 1]).
 HERO_OFFSET = 0.12
+# The story map draws pictures rather than dots, so it needs more room.
+MAP_SPACING = 3.5
 
 RELATION_LABELS: dict[str, str] = {
     "reveals": "reveals",
@@ -35,6 +39,36 @@ RELATION_LABELS: dict[str, str] = {
     "located_in": "located in",
     "held_by": "held by",
     "connected_to": "connected to",
+}
+
+# Relations the party can see for itself once it knows both ends: the roads between
+# places it has been, and what a clue it found was found via, reveals or points to.
+# The rest (who belongs to whom, who knows what, attitudes, whereabouts) would give
+# the plot away, e.g. Quell `member_of` a faction the party has only heard of.
+PARTY_RELATIONS = {"connected_to", "found_via", "reveals", "points_to"}
+# The party's own link to what it discovered: where it was at the time.
+FOUND_AT = "found_at"
+FOUND_AT_LABELS = {
+    "npc": "met at",
+    "faction": "heard of at",
+    "item": "found at",
+    "clue": "found at",
+    "secret": "learned at",
+}
+# The story map's details panel, from the other end of a link.
+INCOMING_LABELS = {
+    "connected_to": "Connected to",
+    "found_via": "Clue found here:",
+    "reveals": "Revealed by:",
+    "points_to": "A lead from:",
+}
+FOUND_IN_LABELS = {
+    "location": "First reached",
+    "npc": "Met",
+    "faction": "First heard of",
+    "item": "Found",
+    "clue": "Found",
+    "secret": "Learned",
 }
 
 
@@ -92,6 +126,50 @@ def build_view(
         return mode == "dm" or node.discovered_at(scene)
 
     shown = {n.id: n for n in graph.nodes.values() if visible(n)}
+    if mode == "party":
+        edges = _party_edges(graph, scene, shown)
+    else:
+        edges = _dm_edges(graph, scene, shown, include_ended)
+
+    nodes = [
+        ViewNode(
+            id=node.id,
+            name=node.name,
+            type=node.type,
+            status=graph.status(node.id, scene)
+            if mode == "dm"
+            else _seen_status(graph, node, scene),
+            discovered=node.discovered_at(scene),
+            revealable=mode == "dm" and node.id in revealable,
+            key=node.key,
+            improvised=node.origin == "improvised",
+            # For the party, only what it found: a fact it didn't see is no news.
+            changed=_changed(graph, node, scene)
+            if mode == "dm"
+            else scene > 0 and node.discovered_in_scene == scene,
+            party_here=node.id == here,
+            details=_details(graph, node, scene, mode, shown)
+            if mode == "dm"
+            else _party_details(graph, node, scene, edges, shown),
+        )
+        for node in shown.values()
+    ]
+    return GraphView(
+        scene=scene,
+        latest_scene=latest,
+        mode=mode,
+        nodes=nodes,
+        edges=edges,
+        party_location=here,
+        ending_allowed=rules.ending_allowed(graph, scene),
+        stuck=rules.is_stuck(graph, scene),
+    )
+
+
+def _dm_edges(
+    graph: WorldGraph, scene: int, shown: dict[str, Node], include_ended: bool
+) -> list[ViewEdge]:
+    """Every fact between two shown nodes."""
     edges: list[ViewEdge] = []
     for fact in graph.facts:
         if not fact.is_edge or fact.object_id is None or fact.since_scene > scene:
@@ -115,33 +193,118 @@ def build_view(
                 changed=scene > 0 and fact.since_scene == scene,
             )
         )
+    return edges
 
-    nodes = [
-        ViewNode(
-            id=node.id,
-            name=node.name,
-            type=node.type,
-            status=graph.status(node.id, scene),
-            discovered=node.discovered_at(scene),
-            revealable=node.id in revealable,
-            key=node.key,
-            improvised=node.origin == "improvised",
-            changed=_changed(graph, node, scene),
-            party_here=node.id == here,
-            details=_details(graph, node, scene, mode, shown),
+
+def _party_edges(
+    graph: WorldGraph, scene: int, shown: dict[str, Node]
+) -> list[ViewEdge]:
+    """The links the party can see: PARTY_RELATIONS between nodes it knows, where
+    it stands, and where it was when it met each person or found each thing that
+    nothing else ties to the map."""
+    edges: list[ViewEdge] = []
+    linked: set[str] = set()
+    for fact in graph.facts:
+        if fact.relation not in PARTY_RELATIONS or fact.object_id is None:
+            continue
+        if fact.subject_id not in shown or fact.object_id not in shown:
+            continue
+        if not fact.holds_at(scene):
+            continue
+        edges.append(
+            ViewEdge(
+                source=fact.subject_id,
+                target=fact.object_id,
+                relation=fact.relation,
+                label=_edge_label(fact),
+                value=None,
+                ended=False,
+                changed=False,
+            )
         )
-        for node in shown.values()
-    ]
-    return GraphView(
-        scene=scene,
-        latest_scene=latest,
-        mode=mode,
-        nodes=nodes,
-        edges=edges,
-        party_location=here,
-        ending_allowed=rules.ending_allowed(graph, scene),
-        stuck=rules.is_stuck(graph, scene),
+        linked |= {fact.subject_id, fact.object_id}
+
+    here = rules.party_location(graph, scene)
+    for node in shown.values():
+        if node.type == "hero":
+            if here is not None:
+                edges.append(_party_edge(node.id, here, "located_in", "at", False))
+            continue
+        label = FOUND_AT_LABELS.get(node.type)
+        found_in = node.discovered_in_scene
+        if label is None or found_in is None:
+            continue  # a place, or the party knew it from the start
+        if node.id in linked and node.type != "npc":
+            continue  # a clue found via something on the map, a secret it revealed
+        place = rules.party_location(graph, found_in)
+        if place in shown and place != node.id:
+            edges.append(
+                _party_edge(node.id, place, FOUND_AT, label, found_in == scene)
+            )
+    return edges
+
+
+def _party_edge(
+    source: str, target: str, relation: str, label: str, changed: bool
+) -> ViewEdge:
+    return ViewEdge(
+        source=source,
+        target=target,
+        relation=relation,
+        label=label,
+        value=None,
+        ended=False,
+        changed=changed,
     )
+
+
+def _seen_status(graph: WorldGraph, node: Node, scene: int) -> str | None:
+    """The latest status the party saw for itself, so it never learns of a death or
+    a fire from the map: it was at the place, or with the person, while the
+    status held."""
+    seen = None
+    for fact in graph.facts:
+        if fact.subject_id != node.id or fact.relation != "status":
+            continue
+        for s in range(fact.since_scene, scene + 1):
+            if fact.holds_at(s) and _party_was_there(graph, node, s):
+                seen = fact.value
+                break
+    return seen
+
+
+def _party_was_there(graph: WorldGraph, node: Node, scene: int) -> bool:
+    here = rules.party_location(graph, scene)
+    if here is None:
+        return False
+    if node.type == "location":
+        return node.id == here
+    return here in graph.targets(node.id, "located_in", scene)
+
+
+def _party_details(
+    graph: WorldGraph,
+    node: Node,
+    scene: int,
+    edges: list[ViewEdge],
+    shown: dict[str, Node],
+) -> list[str]:
+    """What the party knows about a node, for the story map's details panel."""
+    lines = [node.description] if node.description else []
+    if node.aliases:
+        lines.append("Also called: " + ", ".join(node.aliases))
+    status = _seen_status(graph, node, scene)
+    if status not in (None, "alive", "unknown"):
+        lines.append(f"Last seen: {status}")
+    for edge in edges:
+        if edge.source == node.id:
+            lines.append(f"{edge.label.capitalize()} {shown[edge.target].name}")
+        elif edge.target == node.id and edge.relation in INCOMING_LABELS:
+            lines.append(f"{INCOMING_LABELS[edge.relation]} {shown[edge.source].name}")
+    found_in = node.discovered_in_scene
+    if found_in and node.type in FOUND_IN_LABELS:
+        lines.append(f"{FOUND_IN_LABELS[node.type]} in scene {found_in}")
+    return lines
 
 
 def layout(
@@ -152,17 +315,38 @@ def layout(
     Laid out over every node and edge the graph has ever had, so moving through
     scenes never moves a node. New nodes start next to their neighbours.
     """
+    # Heroes move every scene, so they're placed per scene by hero_positions.
+    nodes = [n.id for n in graph.nodes.values() if n.type != "hero"]
+    links = [(f.subject_id, f.object_id) for f in graph.facts if f.object_id]
+    return _spring(nodes, links, previous, seed)
+
+
+def view_layout(
+    view: GraphView, previous: dict[str, Position] | None = None, seed: int = 7
+) -> dict[str, Position]:
+    """Positions from the view's own nodes and edges, for the story map: a layout
+    of the whole graph would place people by links the party can't see."""
+    nodes = [n.id for n in view.nodes if n.type != "hero"]
+    links = [(e.source, e.target) for e in view.edges]
+    return _spring(nodes, links, previous, seed, MAP_SPACING)
+
+
+def _spring(
+    nodes: list[str],
+    links: list[tuple[str, str]],
+    previous: dict[str, Position] | None,
+    seed: int,
+    spacing_factor: float = LAYOUT_SPACING,
+) -> dict[str, Position]:
     previous = previous or {}
     shape = nx.Graph()
-    # Heroes move every scene, so they're placed per scene by hero_positions.
-    shape.add_nodes_from(n.id for n in graph.nodes.values() if n.type != "hero")
-    for fact in graph.facts:
-        target = fact.object_id
-        if target is not None and target in shape and fact.subject_id in shape:
-            shape.add_edge(fact.subject_id, target)
+    shape.add_nodes_from(nodes)
+    for source, target in links:
+        if target in shape and source in shape:
+            shape.add_edge(source, target)
     if not shape:
         return {}
-    spacing = LAYOUT_SPACING / math.sqrt(len(shape))
+    spacing = spacing_factor / math.sqrt(len(shape))
 
     known = {n: previous[n] for n in shape if n in previous}
     if len(known) == len(shape):

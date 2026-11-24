@@ -20,7 +20,7 @@ Give each adventure a knowledge graph of its hidden plot and world, so stories c
 - No Microsoft-style GraphRAG (clustering, community summaries, batch indexing).
 - No second copy of party state. Health, stats and inventory stay on `Character`.
 - No world shared across adventures in this version.
-- No player-facing story map until the graph has proven itself (milestone 8). The debug graph viewer comes early, because it helps build everything else.
+- No player-facing story map until the graph has proven itself (milestone 8, now built: [Story map](#story-map)). The debug graph viewer comes early, because it helps build everything else.
 
 ## Ontology
 
@@ -107,7 +107,7 @@ class Fact(BaseModel):
 - Nothing is deleted. A change closes the old fact (`until_scene` = the current scene) and opens a new one.
 - Example: Captain Voss is `attitude: hostile` toward the party from scene 3, then `ally` from scene 9. Both facts stay in the save.
 - Changing properties, like an NPC's status or a location's state, are facts with a `value` instead of an `object_id`.
-- Discovery is one property on every node, `discovered_in_scene`: when the party found a clue, learned a secret, met an NPC or reached a place. It only ever changes once, and the party view of the graph viewer is built from it.
+- Discovery is one property on every node, `discovered_in_scene`: when the party found a clue, learned a secret, met an NPC or reached a place. It only ever changes once, and the party view (the story map) is built from it.
 
 **Entity resolution**
 
@@ -266,7 +266,7 @@ A debug view that draws the graph live as the game plays. It shows spoilers, so 
 **Controls**
 
 - Scene slider: shows the graph as it was at scene N, using the "true at scene N" queries. Dragging it from 0 to the current scene replays how the story grew, which is the main demo moment.
-- View mode: DM view (everything), or party view (only what the party has discovered and the places it knows). Party view is the starting point for the story map (milestone 8).
+- View mode: DM view (everything), or party view: exactly what the players' [story map](#story-map) shows.
 - Filters by node type, and a toggle that shows ended facts as faint edges.
 - Clicking a node shows its properties, its facts with their start and end scenes, and the scenes whose WORLD STATE included it.
 
@@ -283,6 +283,25 @@ This answers "why did the DM forget X?" at a glance: pick the scene and check wh
 - The drawer redraws when a turn finishes.
 - The full-screen page checks the game's scene count every 2 seconds with `ui.timer` and redraws when it changes, so it follows a game being played in another tab.
 - The evaluation script saves the game from each run, so any run can be opened in the viewer afterwards.
+
+## Story map
+
+The players' version of the viewer: a "🗺️ Story map" button on the adventure page, for every game with a story graph, opens the party view of the graph full screen (`webapp/components/story_map.py`). It has the places the party has reached, the people it has met, the clues it found and the truths they uncovered, with a scene slider to replay the journey and a details panel for the clicked node.
+
+**What the party view may show** (`build_view(..., "party")` in `core/knowledge/view.py`)
+
+The graph records discovery per node, not per fact, so the party view has its own rules for links and states. They err on the side of showing less:
+
+- Nodes the party has discovered, with their public description, never the hidden note.
+- Links the party can see once it knows both ends (`PARTY_RELATIONS`): routes between places, and what a found clue was found via, reveals or points to. Membership, attitudes, who knows what and NPC whereabouts stay hidden. With Quell met and the Gull Syndicate heard of, `member_of` would give the leader away.
+- Where the party was when it met each person, and when it found each clue, faction, item or secret that nothing else ties to the map ("met at", "found at").
+- A status (dead, burned) only if the party was at the place, or with the person, while it held (`_seen_status`). Isolde, killed off-screen, still shows as she was last seen.
+- "New this scene" means discovered this scene, not "a fact about it changed", which would flag an off-screen death.
+- Its own layout, from these nodes and links only (`view_layout`): a layout of the whole graph would place people near the faction they secretly belong to.
+
+**Pictures**
+
+People and items show their asset portraits, matched to graph nodes by name (`npc_names_match`) in `game_flow.get_story_map_portraits`, since scenario nodes and assets have different ids. A place shows the picture of the latest scene set there. Heroes aren't drawn: the place where the party stands is marked "you are here".
 
 ## Prompt context selection
 
@@ -337,7 +356,7 @@ The graph is pydantic models inside the existing save JSON, loaded into NetworkX
 | `turns.py` | One turn's report from the game master: names resolved to nodes, each change checked and applied, the log of what was accepted or rejected and why |
 | `context.py` | WORLD STATE selection and rendering |
 | `actions.py` | The action check: what a player's action takes for granted, checked against the graph, as notes for the scene prompt |
-| `view.py` | Node and edge lists for the graph viewer, at scene N, in DM or party view |
+| `view.py` | Node and edge lists for the graph viewer and the story map, at scene N, in DM or party view |
 
 **Changes to existing modules**
 
@@ -346,7 +365,7 @@ The graph is pydantic models inside the existing save JSON, loaded into NetworkX
 - `core/game.py` validates and applies those changes, and gates the ending.
 - `core/models.py` adds the graph fields to `ScenarioTemplate`, `Game` and `Scene` (including `Scene.graph_log`).
 - `core/config.py` adds `STORY_GRAPH_DEBUG`.
-- `webapp/components/story_graph.py` is new, and `webapp/main.py` registers the debug route when the viewer is on.
+- `webapp/components/story_graph.py` is new, and `webapp/main.py` registers the debug route when the viewer is on. `webapp/components/story_map.py` draws the players' story map.
 
 **Architecture rule**
 
@@ -506,7 +525,7 @@ Build the graph and its rules first, measure today's game before changing it, th
 5. ✅ The per-turn fields, validation with one retry before rendering, the ending gate, and the turn log in the viewer.
 6. ✅ WORLD STATE and the shortened history, then arm B compared with A (results above). Then the action check, measured as arm B2 against B.
 7. Bounded plot changes and the repair step, then run arm C and compare with B. Keep them only if they win.
-8. Story map screen for players: the viewer's party view, styled for the game, with NPC portraits as nodes.
+8. ✅ Story map screen for players: the viewer's party view, styled for the game, with NPC portraits as nodes. See [Story map](#story-map).
 9. Optional: export the graph to Cypher for Neo4j Browser.
 
 **Decided**

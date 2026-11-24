@@ -12,6 +12,7 @@ from .character_changes import render_character_changes
 from .character_display import render_character_cards
 from .recap import show_recap_dialog
 from .story_graph import open_story_graph_panel
+from .story_map import open_story_map
 
 logger = logging.getLogger(__name__)
 
@@ -212,11 +213,16 @@ async def start_adventure(main_container, game_id: str):
 
         # Continue with normal scene rendering for ongoing games
         with main_container:
-            if settings.STORY_GRAPH_DEBUG:
-                ui.button(
-                    "🕸️ Story graph",
-                    on_click=lambda: open_story_graph_panel(game_id),
-                ).props("flat dense").classes("self-end mb-2")
+            with ui.row().classes("self-end mb-2 gap-2"):
+                if game_state and not game_state.world_graph.is_empty():
+                    ui.button(
+                        "🗺️ Story map", on_click=lambda: open_story_map(game_id)
+                    ).props("flat dense")
+                if settings.STORY_GRAPH_DEBUG:
+                    ui.button(
+                        "🕸️ Story graph",
+                        on_click=lambda: open_story_graph_panel(game_id),
+                    ).props("flat dense")
 
             # Cinematic establishing shot above the narrative
             if scene.image_path:

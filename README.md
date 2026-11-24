@@ -27,6 +27,9 @@ keeps the face and gear from their portrait.*
   character who speaks.
 - **A real game:** dice checks, health, inventory and skills that change as the
   story unfolds, and endings where the quest succeeds or the party falls.
+- **Story map:** the places, people and clues your party has found, with their
+  pictures, and a slider to replay the journey. It only shows what the party has
+  seen for itself, so it never spoils the plot.
 - **Pick up later:** games save after every turn; a narrated recap catches you up
   when you come back. Character sheets export to PDF.
 
