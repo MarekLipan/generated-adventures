@@ -6,7 +6,7 @@ import time
 from collections.abc import Callable, Sequence
 from typing import Any
 
-from pydantic_ai import Agent, NativeOutput
+from pydantic_ai import Agent, NativeOutput, Tool
 from pydantic_ai.exceptions import ModelHTTPError, UnexpectedModelBehavior
 from pydantic_ai.messages import ModelMessage, ModelResponse
 from pydantic_ai.models import ModelRequestParameters
@@ -49,7 +49,7 @@ def get_text_model():
     )
 
 
-def text_agent(output_type, tools: Sequence[Callable] = ()):
+def text_agent(output_type, tools: Sequence[Callable | Tool] = ()):
     """Build a text Agent using the configured model with NATIVE structured output.
 
     The reply is the provider's native JSON-schema response (NativeOutput), not an

@@ -24,6 +24,7 @@ from ..models import (
     Location,
     LocationReference,
     Scene,
+    TableTalk,
 )
 from ..names import names_match, npc_names_match
 from ..prompts import (
@@ -33,6 +34,7 @@ from ..prompts import (
     build_impossible_action_rules,
     build_scene_correction,
     build_scene_generation_prompt_rules,
+    build_table_talk_section,
     format_existing_assets,
     format_existing_locations,
     hero_age,
@@ -546,10 +548,13 @@ async def generate_next_scene(
     review: Review | None = None,
     action_notes: list[str] | None = None,
     gm_tools: Sequence[Callable] = (),
+    table_talk: list[TableTalk] | None = None,
 ) -> tuple[Scene, list[Character], dict[str, Asset], dict[str, Location]]:
     """Generate the next scene based on the story so far and player action.
 
     ``gm_tools`` are the game master's own dice, which it may call before writing.
+    ``table_talk`` is what was said at the table before the action; the game
+    master's answers there are canon.
 
     Args:
         game_id: Unique identifier for the game (for image storage)
@@ -649,8 +654,10 @@ async def generate_next_scene(
 
     # Current action context (this is the response to the last prompt)
     action_context = (
-        f"\n\nCURRENT PLAYER ACTION: {player_action}" if player_action else ""
-    ) + build_action_notes(action_notes or [])
+        (f"\n\nCURRENT PLAYER ACTION: {player_action}" if player_action else "")
+        + build_table_talk_section(table_talk or [])
+        + build_action_notes(action_notes or [])
+    )
 
     # Check if the last prompt was a dice_check to include resolution rules
     dice_check_rules = ""

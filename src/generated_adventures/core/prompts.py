@@ -3,10 +3,12 @@
 import re
 
 from .models import (
+    GAME_MASTER,
     Asset,
     GeneratedArchetype,
     Location,
     PromptType,
+    TableTalk,
 )
 from .shots import shot_menu
 
@@ -955,6 +957,110 @@ PLAYER_ASKS = {
 }
 
 
+def player_move_request(hero_name: str, prompt: PromptType) -> tuple[str, str]:
+    """What the game master asks an AI companion, and how to answer it."""
+    ask = PLAYER_ASKS.get(prompt.type, PLAYER_ASKS["action"]).format(
+        name=hero_name,
+        options="\n".join(f"- {o}" for o in prompt.options or []),
+    )
+    return f"THE GAME MASTER ASKS {hero_name.upper()}: {prompt.prompt_text}", ask
+
+
+def player_reply_request(hero_name: str, speaker: str, message: str) -> tuple[str, str]:
+    """Another hero speaks to an AI companion, which answers once."""
+    return (
+        f"{speaker.upper()} SAYS TO {hero_name.upper()}: {message}",
+        f"Answer {speaker} out loud, as {hero_name}: one or two sentences. Don't ask "
+        "anyone anything back now.",
+    )
+
+
+def build_player_tools_note(
+    hero_name: str,
+    questions_left: int,
+    refill_every: int,
+    cap: int,
+    others: list[str],
+) -> str:
+    """The AI companion's tools for a move: asking the game master, and talking to
+    the party. Empty when it has neither."""
+    lines = []
+    if questions_left:
+        lines.append(
+            f"- ask_game_master: ask about something {hero_name} could see, hear or know"
+            ' right now ("Is the window big enough to climb through?"). You have '
+            f"{questions_left} question(s) left, and get another every {refill_every} "
+            f"scenes, {cap} at most. Spend one when the answer would change what you "
+            "do, not on what you already know."
+        )
+    if others:
+        lines.append(
+            "- talk_to: say something to another hero, to plan together ("
+            + ", ".join(others)
+            + "). Each answers once."
+        )
+    if not lines:
+        return ""
+    return (
+        "\n\nBEFORE YOU ANSWER, you may:\n"
+        + "\n".join(lines)
+        + ("\nOr just answer: most turns need neither.")
+    )
+
+
+def format_table_talk(entries: list[TableTalk]) -> str:
+    lines = []
+    for entry in entries:
+        verb = "asked" if entry.to == GAME_MASTER else "said to"
+        lines.append(f"- {entry.speaker} {verb} {entry.to}: {entry.message}")
+        who = "The game master" if entry.to == GAME_MASTER else entry.to
+        lines.append(f"  {who}: {entry.reply or '(no answer)'}")
+    return "\n".join(lines)
+
+
+def build_table_talk_section(entries: list[TableTalk]) -> str:
+    """This turn's table talk, for the next scene; empty without any."""
+    if not entries:
+        return ""
+    return (
+        "\n\nSAID AT THE TABLE BEFORE THIS ACTION (your answers there are true: keep "
+        f"to them):\n{format_table_talk(entries)}"
+    )
+
+
+def build_gm_answer_prompt(
+    hero_name: str,
+    question: str,
+    scene_text: str,
+    world_state: str,
+    table_talk: list[TableTalk],
+) -> str:
+    """The game master answers a player's question between scenes, without spoilers."""
+    return f"""You are the game master of a tabletop adventure. Between scenes, the player of
+{hero_name} asks you a question before acting.
+
+WORLD STATE (the truth, for you only):
+{world_state or "Nothing recorded."}
+
+THE SCENE THE PLAYERS ARE IN:
+{scene_text}
+
+SAID AT THE TABLE SO FAR:
+{format_table_talk(table_talk) or "Nothing."}
+
+{hero_name.upper()} ASKS: {question}
+
+Answer as a game master at the table, in one to three sentences:
+- Say only what {hero_name} could see, hear or work out here and now, or what anyone in
+  this world would know.
+- Your answer becomes part of the story: the next scene keeps to it. Don't contradict
+  WORLD STATE or the scene.
+- Never reveal or hint at a secret that isn't out yet, and never confirm or deny a guess
+  about one. Say the hero can't tell from here, and what they could do to find out.
+- Don't decide how an action turns out before it's taken: that's what the scene and the
+  dice are for."""
+
+
 def build_player_prompt(
     hero_name: str,
     sheet: str,
@@ -962,13 +1068,17 @@ def build_player_prompt(
     setting: str,
     story_map: str,
     story: str,
-    prompt: PromptType,
+    table_talk: list[TableTalk],
+    request: tuple[str, str],
+    tools_note: str = "",
 ) -> str:
-    """An AI companion's turn: what a player sees at the table, and how to play."""
-    ask = PLAYER_ASKS.get(prompt.type, PLAYER_ASKS["action"]).format(
-        name=hero_name,
-        options="\n".join(f"- {o}" for o in prompt.options or []),
-    )
+    """An AI companion's turn: what a player sees at the table, and how to play.
+
+    ``request`` is what it is asked and how to answer (player_move_request or
+    player_reply_request)."""
+    situation, ask = request
+    talk = format_table_talk(table_talk)
+    talk_section = f"\n\nSAID AT THE TABLE THIS TURN:\n{talk}" if talk else ""
     return f"""You are a player at a tabletop role-playing game, playing {hero_name}. A game
 master runs the story and the world; you decide only what {hero_name} does or says.
 
@@ -985,10 +1095,10 @@ THE STORY MAP (the places, people and clues the party has found):
 {story_map}
 
 THE STORY SO FAR (what the players have seen):
-{story or "The adventure is just beginning."}
+{story or "The adventure is just beginning."}{talk_section}
 
-THE GAME MASTER ASKS {hero_name.upper()}: {prompt.prompt_text}
-{ask}
+{situation}
+{ask}{tools_note}
 
 How to play:
 - Stay in character: act as {hero_name}'s personality, backstory, skills and gear suggest.

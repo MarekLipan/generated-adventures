@@ -277,6 +277,12 @@ class Character(BaseModel):
     played_by_ai: bool = Field(
         False, description="An AI companion: an agent plays this hero, not a person"
     )
+    gm_questions: int = Field(
+        2,
+        ge=0,
+        description="Questions this hero may still ask the game master; one more "
+        "every few scenes, up to a cap (see core.game)",
+    )
 
 
 def _options_always_written(schema: dict) -> None:
@@ -360,6 +366,19 @@ class PromptType(BaseModel):
         return self
 
 
+class TableTalk(BaseModel):
+    """One exchange at the table between scenes: a question to the game master,
+    or a word between heroes. The game master's answers are canon."""
+
+    speaker: str = Field(..., description="The hero who spoke")
+    to: str = Field(..., description="'the game master' or a hero's name")
+    message: str
+    reply: str | None = Field(None, description="None while a person hasn't answered")
+
+
+GAME_MASTER = "the game master"
+
+
 class Scene(BaseModel):
     """Represents a scene in the game, which can be expanded later."""
 
@@ -422,6 +441,11 @@ class Scene(BaseModel):
         default_factory=list,
         description="The game master's own rolls for this scene, with what they "
         "decided (hidden checks, reactions)",
+    )
+    table_talk: list[TableTalk] = Field(
+        default_factory=list,
+        description="What was said at the table after this scene, before the "
+        "party answered it",
     )
     action_check: ActionCheck | None = Field(
         None,

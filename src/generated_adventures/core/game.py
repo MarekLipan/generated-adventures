@@ -8,11 +8,14 @@ scene-based story by calling the generation steps.
 
 import logging
 import random
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import datetime
 
+from pydantic_ai import ModelRetry, RunContext, Tool
+from pydantic_ai.tools import ToolDefinition
+
 from . import game_log, persistence
-from .generation import players, scenarios, scenes
+from .generation import gm, players, scenarios, scenes
 from .generation.actions import read_action
 from .knowledge import dice, turns
 from .knowledge.actions import ActionCheck, action_catalog, check_action
@@ -20,9 +23,23 @@ from .knowledge.context import world_state
 from .knowledge.plot import start_game_graph
 from .knowledge.view import party_map_text
 from .llm import GenerationError
-from .models import Asset, Character, Game, PromptType, ScenarioTemplate, Scene
+from .models import (
+    GAME_MASTER,
+    Asset,
+    Character,
+    Game,
+    PromptType,
+    ScenarioTemplate,
+    Scene,
+    TableTalk,
+)
 from .names import names_match
-from .prompts import hero_look, scene_story_context, setting_only
+from .prompts import (
+    build_player_tools_note,
+    hero_look,
+    scene_story_context,
+    setting_only,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -266,6 +283,7 @@ async def advance_scene(game_id: str, player_action: str | None) -> Scene | None
         review=_review(game_state, last_id + 1),
         action_notes=[n.text for n in action_check.notes] if action_check else [],
         gm_tools=gm_tools,
+        table_talk=last_scene.table_talk if last_scene else [],
     )
     game_state.player_actions = actions
     next_scene.world_state = state or None
@@ -276,6 +294,7 @@ async def advance_scene(game_id: str, player_action: str | None) -> Scene | None
     game_state.characters = updated_characters  # Update character states
     game_state.assets = updated_assets  # Update assets
     game_state.locations = updated_locations  # Update locations
+    _refill_questions(game_state, next_scene.id)
     persistence.save_game(game_state)
     return next_scene
 
@@ -376,35 +395,175 @@ def _apply_turn(game: Game, scene: Scene) -> None:
     )
 
 
-# --- AI companions ------------------------------------------------------------------
+# --- AI companions and table talk ----------------------------------------------------
+
+# The game master answers a hero's questions from a bank that refills slowly, so
+# asking is a decision: a hero starts with Character.gm_questions (2), gets one
+# more every QUESTIONS_REFILL_EVERY scenes, and holds QUESTIONS_CAP at most.
+QUESTIONS_REFILL_EVERY = 3
+QUESTIONS_CAP = 3
+# Words an AI companion may say to the party in one move.
+TALKS_PER_MOVE = 2
+
+# Asks a person for a hero's answer: (speaker, hero spoken to, message) -> reply.
+AskPerson = Callable[[str, str, str], Awaitable[str]]
 
 
 def ai_hero(game: Game, name: str) -> Character | None:
     """The AI-played hero a prompt's target name refers to, if any."""
-    return next(
-        (c for c in game.characters if c.played_by_ai and names_match(c.name, name)),
-        None,
-    )
+    hero = find_hero(game, name)
+    return hero if hero and hero.played_by_ai else None
 
 
-async def ai_move(game_id: str, hero_name: str) -> str | None:
+def find_hero(game: Game, name: str) -> Character | None:
+    return next((c for c in game.characters if names_match(c.name, name)), None)
+
+
+async def ai_move(
+    game_id: str, hero_name: str, ask_person: AskPerson | None = None
+) -> str | None:
     """An AI companion's answer to the current prompt, as a player would enter it.
 
-    The agent gets only what the players have: the setting, the scenes, the
-    party's sheets and the party's story map, never the plot.
+    The agent gets only what the players have, never the plot. Before answering it
+    may ask the game master (from its bank) or talk to another hero: an AI
+    companion answers at once, a person through ``ask_person``. Without
+    ``ask_person`` it can only talk to AI companions.
     """
     game = get_game_state(game_id)
     scene = get_current_scene(game_id)
     hero = ai_hero(game, hero_name) if game else None
     if game is None or scene is None or hero is None:
         return None
-    scenario = get_scenario_from_game(game_id)
+    others = [
+        c.name
+        for c in game.characters
+        if c is not hero and (c.played_by_ai or ask_person is not None)
+    ]
     return await players.decide_move(
+        _seat(game, hero),
+        scene.prompt or PromptType(type="action", prompt_text="What now?"),
+        tools=_companion_tools(game, hero, others, ask_person),
+        tools_note=build_player_tools_note(
+            hero.name, hero.gm_questions, QUESTIONS_REFILL_EVERY, QUESTIONS_CAP, others
+        ),
+    )
+
+
+async def ask_game_master(game_id: str, hero_name: str, question: str) -> str:
+    """A hero's question to the game master, answered from what the hero could
+    know, recorded as canon. Raises ValueError when the hero has none left."""
+    game = get_game_state(game_id)
+    hero = find_hero(game, hero_name) if game else None
+    if game is None or hero is None:
+        raise ValueError(f"No hero called {hero_name!r}")
+    return await _ask_game_master(game, hero, question)
+
+
+async def talk_to_companion(
+    game_id: str, speaker: str, companion: str, message: str
+) -> str:
+    """A person's hero speaks to an AI companion, which answers once."""
+    game = get_game_state(game_id)
+    hero = ai_hero(game, companion) if game else None
+    if game is None or hero is None:
+        raise ValueError(f"No AI companion called {companion!r}")
+    return await _talk(game, speaker, hero, message, ask_person=None)
+
+
+def _seat(game: Game, hero: Character) -> players.Seat:
+    scenario = get_scenario_from_game(game.id)
+    return players.Seat(
         hero=hero,
         party=game.characters,
-        prompt=scene.prompt or PromptType(type="action", prompt_text="What now?"),
         scenes=game.scenes,
         actions=game.player_actions,
         setting=setting_only(scenario.dm_notes) if scenario else "",
-        story_map=party_map_text(game.world_graph, scene.id),
+        story_map=party_map_text(game.world_graph, game.scenes[-1].id),
     )
+
+
+def _companion_tools(
+    game: Game, hero: Character, others: list[str], ask_person: AskPerson | None
+) -> list[Tool]:
+    """The tools an AI companion may use before its move. Code keeps the limits:
+    a tool disappears once its budget is spent."""
+    talks = [0]
+
+    async def ask_game_master(question: str) -> str:
+        """Ask the game master about something your hero could see, hear or know
+        right now. Uses one of your questions."""
+        return await _ask_game_master(game, hero, question)
+
+    async def talk_to(hero_name: str, message: str) -> str:
+        """Say something to another hero in the party; returns what they answer."""
+        listener = find_hero(game, hero_name)
+        if listener is None or listener.name not in others:
+            raise ModelRetry(f"You can talk to: {', '.join(others)}.")
+        talks[0] += 1
+        return await _talk(game, hero.name, listener, message, ask_person)
+
+    async def has_questions(ctx: RunContext, tool: ToolDefinition):
+        return tool if hero.gm_questions > 0 else None
+
+    async def may_talk(ctx: RunContext, tool: ToolDefinition):
+        return tool if others and talks[0] < TALKS_PER_MOVE else None
+
+    return [
+        Tool(ask_game_master, prepare=has_questions),
+        Tool(talk_to, prepare=may_talk),
+    ]
+
+
+async def _ask_game_master(game: Game, hero: Character, question: str) -> str:
+    if hero.gm_questions <= 0:
+        raise ValueError(f"{hero.name} has no questions left for the game master")
+    scene = game.scenes[-1]
+    answer = await gm.answer_question(
+        hero.name,
+        question,
+        scene.text,
+        world_state(game.world_graph, scene.id),
+        scene.table_talk,
+    )
+    hero.gm_questions -= 1  # only an answered question is spent
+    entry = _record(
+        game, TableTalk(speaker=hero.name, to=GAME_MASTER, message=question)
+    )
+    entry.reply = answer
+    persistence.save_game(game)
+    return answer
+
+
+async def _talk(
+    game: Game,
+    speaker: str,
+    listener: Character,
+    message: str,
+    ask_person: AskPerson | None,
+) -> str:
+    """One word to a hero and its answer: an AI companion's at once, a person's
+    when they give it."""
+    entry = _record(game, TableTalk(speaker=speaker, to=listener.name, message=message))
+    if listener.played_by_ai:
+        answer = await players.reply(_seat(game, listener), speaker, message)
+    elif ask_person is not None:
+        answer = await ask_person(speaker, listener.name, message)
+    else:
+        raise ValueError(f"No way to ask {listener.name}'s player")
+    entry.reply = answer
+    persistence.save_game(game)
+    return answer
+
+
+def _record(game: Game, entry: TableTalk) -> TableTalk:
+    game.scenes[-1].table_talk.append(entry)
+    game_log.record(
+        f"At the table: {entry.speaker} to {entry.to}", {"message": entry.message}
+    )
+    return entry
+
+
+def _refill_questions(game: Game, scene_id: int) -> None:
+    if scene_id % QUESTIONS_REFILL_EVERY == 0:
+        for hero in game.characters:
+            hero.gm_questions = min(QUESTIONS_CAP, hero.gm_questions + 1)
