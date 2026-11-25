@@ -124,22 +124,36 @@ def main_page():
         """Dialog for new game setup then launches scenario selection."""
         with ui.dialog() as dialog, ui.card().classes("fantasy-panel"):
             ui.label("⚔️ Begin Your Quest").classes("text-h5 mb-4")
-            players_input = ui.number(label="Number of Players", value=1, min=1)
+            players_input = ui.number(label="Number of Players", value=1, min=0)
             companions_input = ui.number(
                 label="AI companions", value=0, min=0, max=3
-            ).tooltip("Heroes in your party played by AI players")
+            ).tooltip("Heroes played by the game's own AI player")
+            gm_input = ui.select(
+                {"built-in": "The game's own game master", "agent": "An agent"},
+                value="built-in",
+                label="Game master",
+            ).tooltip(
+                "An agent, such as Claude, runs the game from the game master's "
+                "chair (/gm/mcp); the game waits for it"
+            )
+
+            def start(_e=None):
+                counts = [int(i.value or 0) for i in (players_input, companions_input)]
+                if sum(counts) < 1:
+                    ui.notify("The party needs at least one hero.", type="warning")
+                    return
+                dialog.submit((*counts, gm_input.value))
+
             with ui.row().classes("gap-2 mt-4"):
-                ui.button(
-                    "Start Adventure",
-                    on_click=lambda _e=None: dialog.submit(
-                        (players_input.value, companions_input.value)
-                    ),
-                )
+                ui.button("Start Adventure", on_click=start)
                 ui.button("Cancel", on_click=dialog.close)
 
         seats = await dialog
-        if seats and seats[0]:
-            game_id = game_flow.create_new_game(int(seats[0]), int(seats[1] or 0))
+        if seats:
+            people, companions, game_master = seats
+            game_id = game_flow.create_new_game(
+                people, companions, game_master=game_master
+            )
             await show_scenarios(main_container, game_id)
 
     async def load_game_dialog():

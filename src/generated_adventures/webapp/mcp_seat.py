@@ -56,7 +56,7 @@ async def list_tables() -> str:
             continue
         status = state.scenes[-1].game_status
         party = ", ".join(
-            c.name + (" (AI companion)" if c.played_by_ai else "")
+            c.name + (" (AI companion)" if c.played_by == "ai" else "")
             for c in state.characters
         )
         lines.append(
@@ -116,7 +116,7 @@ async def look(game_id: str) -> str:
         if waiting:
             parts.append("## Waiting for your answer\n" + "\n".join(waiting))
 
-    people = [c for c in state.characters if not c.played_by_ai]
+    people = [c for c in state.characters if c.played_by == "person"]
     parts.append(
         "## Your questions for the game master\n"
         + "\n".join(f"- {c.name}: {c.gm_questions} left" for c in people)
@@ -257,7 +257,7 @@ def _person(state: Game, hero: str) -> None:
     match = next((c for c in state.characters if _same_hero(hero, c.name)), None)
     if match is None:
         raise ValueError(f"No hero called {hero!r}")
-    if match.played_by_ai:
+    if match.played_by == "ai":
         raise ValueError(f"{match.name} is an AI companion and acts for itself")
 
 

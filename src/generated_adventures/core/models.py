@@ -17,6 +17,12 @@ GameStatus = Literal["ongoing", "completed", "failed"]
 PromptTypeEnum = Literal["dialogue", "action", "dice_check", "party_choice"]
 DiceType = Literal["d6", "d10"]
 HeroAge = Literal["young", "adult", "middle-aged", "older", "unspecified"]
+# Who plays a hero: a person in the browser, the game's own AI player (the text
+# model), or an outside agent at the hero's seat over MCP.
+PlayedBy = Literal["person", "ai", "agent"]
+# Who runs the game: the game's own game master (the text model), or an outside
+# agent in the game master's chair over MCP.
+GameMasterBy = Literal["built-in", "agent"]
 
 
 class InventoryItem(BaseModel):
@@ -274,8 +280,10 @@ class Character(BaseModel):
         None,
         description="Kokoro voice id assigned to this character for narrated dialogue, kept stable across scenes",
     )
-    played_by_ai: bool = Field(
-        False, description="An AI companion: an agent plays this hero, not a person"
+    played_by: PlayedBy = Field(
+        "person",
+        description="Who plays this hero: a person, the game's AI player (an AI "
+        "companion) or an outside agent at the hero's seat",
     )
     gm_questions: int = Field(
         2,
@@ -283,6 +291,16 @@ class Character(BaseModel):
         description="Questions this hero may still ask the game master; one more "
         "every few scenes, up to a cap (see core.game)",
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _played_by_from_old_saves(cls, data):
+        """Saves before 0.13 marked AI companions with played_by_ai."""
+        if isinstance(data, dict) and "played_by_ai" in data:
+            data = dict(data)
+            if data.pop("played_by_ai") and "played_by" not in data:
+                data["played_by"] = "ai"
+        return data
 
 
 def _options_always_written(schema: dict) -> None:
@@ -466,9 +484,16 @@ class Game(BaseModel):
     """Represents the entire state of a single game instance."""
 
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    players: int = Field(..., description="Number of players in the game", ge=1)
+    players: int = Field(..., description="Heroes played by people", ge=0)
     ai_companions: int = Field(
-        0, ge=0, description="Heroes played by AI agents, created after the players'"
+        0, ge=0, description="Heroes played by the game's AI player, created next"
+    )
+    agent_heroes: int = Field(
+        0, ge=0, description="Heroes played by outside agents over MCP, created last"
+    )
+    game_master: GameMasterBy = Field(
+        "built-in",
+        description="Who runs the game: the built-in game master or an agent",
     )
     scenario_id: str | None = Field(
         None, description="ID of the ScenarioTemplate being played"
@@ -493,6 +518,26 @@ class Game(BaseModel):
         description="The story knowledge graph: hidden plot, world and timed facts. "
         "Copied from the scenario when the opening scene is generated.",
     )
+
+    @model_validator(mode="after")
+    def _has_a_hero(self) -> "Game":
+        if self.heroes < 1:
+            raise ValueError("A game needs at least one hero")
+        return self
+
+    @property
+    def heroes(self) -> int:
+        """How many heroes the party has, whoever plays them."""
+        return self.players + self.ai_companions + self.agent_heroes
+
+    def played_by_at(self, seat: int) -> PlayedBy:
+        """Who plays the hero created at ``seat`` (from 1): people's heroes come
+        first, then AI companions, then agents' heroes."""
+        if seat <= self.players:
+            return "person"
+        if seat <= self.players + self.ai_companions:
+            return "ai"
+        return "agent"
 
 
 class GeneratedScenarioTemplate(BaseModel):

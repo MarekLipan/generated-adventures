@@ -115,7 +115,7 @@ def fake_llm(monkeypatch):
 def table(monkeypatch):
     """The evaluation game after scene 6: Bran Holt is an AI companion."""
     scenario, saved = build_fixture()
-    saved.characters[1].played_by_ai = True
+    saved.characters[1].played_by = "ai"
     monkeypatch.setitem(game.games, saved.id, saved)
     monkeypatch.setattr(game, "get_scenario_from_game", lambda game_id: scenario)
     monkeypatch.setattr(persistence, "save_game", lambda g: None)

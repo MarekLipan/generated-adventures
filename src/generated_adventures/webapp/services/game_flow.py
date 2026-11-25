@@ -31,6 +31,7 @@ from generated_adventures.core.knowledge.view import (
 from generated_adventures.core.models import (
     Character,
     Game,
+    GameMasterBy,
     GeneratedArchetype,
     HeroAge,
     RecapResponse,
@@ -110,8 +111,13 @@ async def generate_opening_scene(game_id: str) -> None:
 # --- Game state access ------------------------------------------------------------
 
 
-def create_new_game(players: int, ai_companions: int = 0) -> str:
-    return game.create_new_game(players, ai_companions)
+def create_new_game(
+    players: int,
+    ai_companions: int = 0,
+    agent_heroes: int = 0,
+    game_master: GameMasterBy = "built-in",
+) -> str:
+    return game.create_new_game(players, ai_companions, agent_heroes, game_master)
 
 
 def get_game_state(game_id: str) -> Game | None:
@@ -502,9 +508,9 @@ def gm_chair() -> chair.Chair:
     return chair.GAME_MASTER
 
 
-def agent_is_game_master() -> bool:
-    """Whether an agent sits in the game master's chair right now."""
-    return chair.GAME_MASTER.occupied()
+def agent_is_game_master(game_id: str | None) -> bool:
+    """Whether this game's game master is an agent in the game master's chair."""
+    return chair.GAME_MASTER.runs(game_id)
 
 
 # --- Failures ---------------------------------------------------------------------
@@ -513,11 +519,6 @@ def agent_is_game_master() -> bool:
 def failure_hint(error: Exception) -> str | None:
     """What a known text-model failure means for the players; None for anything else,
     which is a bug in the game."""
-    if isinstance(error, chair.ChairEmptied):
-        return (
-            "The agent in the game master's chair stopped answering. Nothing was "
-            "lost: try again, and the built-in game master takes over."
-        )
     if isinstance(error, llm.ModelUnavailableError):
         return (
             "The AI service is turning requests away right now. That's on its side, "

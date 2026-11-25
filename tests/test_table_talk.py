@@ -56,7 +56,7 @@ async def test_with_no_questions_left_the_tool_is_gone(table, scripted):
 
 
 async def test_a_companion_talks_to_another_companion_who_answers_once(table, scripted):
-    table.characters[0].played_by_ai = True  # Mira is an AI companion too
+    table.characters[0].played_by = "ai"  # Mira is an AI companion too
     script = scripted([("talk_to", {"hero_name": "Mira", "message": "Distract Joss?"})])
 
     await game.ai_move(table.id, "Bran Holt")
@@ -92,7 +92,7 @@ async def test_without_a_way_to_ask_people_only_companions_are_offered(table, sc
 
 
 async def test_talking_to_someone_not_in_the_party_is_sent_back(table, scripted):
-    table.characters[0].played_by_ai = True
+    table.characters[0].played_by = "ai"
     script = scripted(
         [("talk_to", {"hero_name": "Marra", "message": "Hello?"})],
     )
@@ -104,7 +104,7 @@ async def test_talking_to_someone_not_in_the_party_is_sent_back(table, scripted)
 
 
 async def test_talk_stops_after_its_limit_in_one_move(table, scripted):
-    table.characters[0].played_by_ai = True
+    table.characters[0].played_by = "ai"
     talk = ("talk_to", {"hero_name": "Mira Quill", "message": "And now?"})
     script = scripted([talk] * game.TALKS_PER_MOVE)
 

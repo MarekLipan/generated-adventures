@@ -426,6 +426,7 @@ async def start_adventure(main_container, game_id: str):
                         main_container,
                         "🎲 Generating Next Scene...",
                         "The Dungeon Master is crafting your story...",
+                        game_id=game_id,
                     )
 
                     try:
@@ -495,6 +496,7 @@ async def start_adventure(main_container, game_id: str):
             main_container,
             "🎲 Starting Your Adventure...",
             "The Dungeon Master is preparing the opening scene...",
+            game_id=game_id,
         )
 
         try:

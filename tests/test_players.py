@@ -10,14 +10,14 @@ from generated_adventures.core import game, llm, persistence
 from generated_adventures.core.generation import players
 from generated_adventures.core.knowledge.sample import sample_graph
 from generated_adventures.core.knowledge.view import party_map_text
-from generated_adventures.core.models import PromptType
+from generated_adventures.core.models import Character, PromptType
 
 
 @pytest.fixture
 def table(monkeypatch):
     """The evaluation game after scene 6, with Bran Holt played by an AI."""
     scenario, saved = build_fixture()
-    saved.characters[1].played_by_ai = True
+    saved.characters[1].played_by = "ai"
     monkeypatch.setitem(game.games, saved.id, saved)
     monkeypatch.setattr(game, "get_scenario_from_game", lambda game_id: scenario)
     monkeypatch.setattr(persistence, "save_game", lambda g: None)
@@ -123,3 +123,9 @@ async def test_only_heroes_played_by_ai_get_a_move(table, monkeypatch):
 
 def test_unmatched_choices_fall_back_to_the_first_option():
     assert players._closest_option("let's do neither", ["A", "B"]) == "A"
+
+
+def test_an_ai_companion_from_an_old_save_is_still_one(make_character):
+    old = make_character("Bran Holt").model_dump() | {"played_by_ai": True}
+    del old["played_by"]
+    assert Character.model_validate(old).played_by == "ai"

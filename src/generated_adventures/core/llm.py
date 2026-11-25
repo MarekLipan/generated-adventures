@@ -58,8 +58,9 @@ Role = Literal["game master", "player"]
 def text_agent(output_type, tools: Sequence[Callable | Tool] = (), *, role: Role):
     """Build a text Agent with NATIVE structured output for one role's job.
 
-    The game master's jobs go to the agent in the game master's chair while one
-    sits there (see core/chair.py), and to the configured model otherwise.
+    In a game whose game master is an agent, the game master's jobs go to the
+    game master's chair (see core/chair.py); every other job goes to the
+    configured model.
 
     The reply is the provider's native JSON-schema response (NativeOutput), not an
     output tool, so the final answer works the same way on every backend. ``tools``
@@ -69,7 +70,7 @@ def text_agent(output_type, tools: Sequence[Callable | Tool] = (), *, role: Role
     Replies are capped at MAX_OUTPUT_TOKENS, and an invalid reply is not sent back
     for correction: call_with_retries asks again from scratch instead.
     """
-    if role == "game master" and chair.GAME_MASTER.occupied():
+    if role == "game master" and chair.GAME_MASTER.runs(game_log.current_game()):
         # An agent takes as long as it needs; the chair notices if it leaves.
         model = LoggedModel(chair.GAME_MASTER.model(output_type, tools), timeout=None)
     else:

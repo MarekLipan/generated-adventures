@@ -56,6 +56,7 @@ def show_loading(
     container,
     title: str = "Loading...",
     message: str = "Please wait...",
+    game_id: str | None = None,
 ):
     """Display a loading indicator in the UI.
 
@@ -63,6 +64,7 @@ def show_loading(
         container: The UI container to render the loading indicator in
         title: Title for the loading card
         message: Message to display while loading
+        game_id: The game, to say when its game master is an agent
     """
     container.clear()
     with container:
@@ -70,7 +72,8 @@ def show_loading(
             ui.label(title).classes("text-h5 mb-4")
             ui.spinner(size="lg")
             ui.label(message).classes("loading-message mt-4")
-            if game_flow.agent_is_game_master():
-                ui.label("🪑 An agent sits in the game master's chair.").classes(
-                    "loading-message mt-2"
-                )
+            if game_flow.agent_is_game_master(game_id):
+                ui.label(
+                    "🪑 The game master is an agent: the game waits for one at "
+                    "the game master's chair (/gm/mcp)."
+                ).classes("loading-message mt-2")

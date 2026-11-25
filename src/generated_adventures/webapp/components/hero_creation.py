@@ -84,18 +84,27 @@ ART_STYLE_OPTIONS = [
 
 
 def _seat_heading(game_state, seat: int, verb: str) -> tuple[str, str]:
-    """The heading and intro for a seat: the players first, then AI companions."""
-    if seat <= game_state.players:
+    """The heading and intro for a seat: the people's heroes first, then AI
+    companions, then the heroes outside agents play."""
+    kind = game_state.played_by_at(seat)
+    if kind == "person":
         return (
             f"⚔️ {verb} Your Hero — Player {seat} of {game_state.players}",
             "Optionally upload a profile photo so your hero looks like you, "
             "then choose an archetype that fits the adventure.",
         )
-    companion = seat - game_state.players
+    if kind == "ai":
+        companion = seat - game_state.players
+        return (
+            f"🤖 {verb} an AI Companion — {companion} of {game_state.ai_companions}",
+            "Choose a hero for the game's AI player. It plays like a person at "
+            "the table: it knows only what your party has seen.",
+        )
+    agent = seat - game_state.players - game_state.ai_companions
     return (
-        f"🤖 {verb} an AI Companion — {companion} of {game_state.ai_companions}",
-        "Choose a hero for an AI player to play. It plays like a person at the "
-        "table: it knows only what your party has seen.",
+        f"🪑 {verb} an Agent's Hero — {agent} of {game_state.agent_heroes}",
+        "Choose a hero for an outside agent, such as Claude, to play from its "
+        "seat at the table (/seat/mcp). It sees only what your party has seen.",
     )
 
 
@@ -139,6 +148,7 @@ async def _on_style_chosen(
         main_container,
         "🗺️ Preparing Heroes...",
         "The Dungeon Master is dreaming up heroes suited to this adventure...",
+        game_id=game_id,
     )
 
     try:
@@ -189,7 +199,7 @@ async def create_hero_for_player(
         return
 
     title, intro = _seat_heading(game_state, player_index, "Create")
-    for_ai = player_index > game_state.players
+    for_person = game_state.played_by_at(player_index) == "person"
     # Photo bytes uploaded for this player (mutable holder shared with the handler).
     photo_holder = {"bytes": None, "suffix": ".jpg", "name": None}
     # The player's choices for this hero: gender (pronouns in the narration) and
@@ -206,7 +216,7 @@ async def create_hero_for_player(
 
             # --- Photo upload (players only: a companion's face is invented) ---
             photo_card = ui.card().classes("w-full mb-6 p-4")
-            photo_card.set_visibility(not for_ai)
+            photo_card.set_visibility(for_person)
             with photo_card:
                 ui.label("📸 Your Photo (optional)").classes(
                     "text-h6 fantasy-text-gold mb-2"
@@ -325,6 +335,7 @@ async def _do_generate_hero(
         main_container,
         "✨ Forging Your Hero...",
         f"Bringing '{archetype.name}' to life in your chosen style...",
+        game_id=game_id,
     )
 
     # Persist the uploaded photo (once) so it can be used as a generation reference.
@@ -521,11 +532,11 @@ async def _confirm_hero(
     if not game_state:
         logger.error("Game state not found after confirming hero")
         return
-    hero.played_by_ai = player_index > game_state.players
+    hero.played_by = game_state.played_by_at(player_index)
     game_flow.add_character(game_id, hero)
     chosen_archetypes.add(archetype.name)
 
-    if len(game_state.characters) < game_state.players + game_state.ai_companions:
+    if len(game_state.characters) < game_state.heroes:
         await create_hero_for_player(
             main_container,
             game_id,

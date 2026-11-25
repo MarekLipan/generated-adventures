@@ -31,7 +31,7 @@ flowchart TD
         Game --> Store
         Gen --> Helpers
         Gen --> LLM
-        LLM -->|"game master's jobs,<br/>while an agent sits"| Chair
+        LLM -->|"game master's jobs<br/>when an agent runs the game"| Chair
         Gen --> Media
         Media --> Img
         Media --> TTS
@@ -236,7 +236,7 @@ All code lives in `src/generated_adventures/`.
 | `core/knowledge/` | The story knowledge graph: ontology, timed facts, plot rules and checks, graph-first scenario plots, WORLD STATE and the action check, and what the debug graph viewer and the story map draw. See [knowledge-graph.md](knowledge-graph.md). |
 | `core/names.py` | Tolerant name matching, since LLMs don't always spell names the same way. |
 | `core/llm.py` | The text model (Gemini or an OpenAI-compatible server) and the retry policy: replies are capped in length and time, a busy API is retried with backoff (then `ModelUnavailableError`, naming the model and HTTP status), and an unusable reply is asked again from scratch (then `GenerationError`). The UI's error panel says which of the two happened. Every call goes through `LoggedModel`, and names its role: the game master's, or a player's (an AI companion's), which never reaches the chair. |
-| `core/chair.py` | The game master's chair. While an agent sits in it, every game master's job (the adventure, reading actions, scenes, answers at the table, recaps) waits here for the agent instead of going to the model: the same prompt, the same reply schema, the same checks after. A job's tools (the dice) run here when the agent calls them. An agent that doesn't come back for five minutes has left; its unfinished job fails and the model takes the next. |
+| `core/chair.py` | The game master's chair. In a game whose game master is an agent (`Game.game_master`), every game master's job (the adventure, reading actions, scenes, answers at the table, recaps) waits here for an agent instead of going to the model: the same prompt, the same reply schema, the same checks after. A job's tools (the dice) run here when the agent calls them. A job its agent leaves untouched for five minutes goes back in the queue. |
 | `core/game_log.py` | The game log: every text-model prompt and reply, image request and final image prompt, and player action, per game in `data/logs/games/<game_id>.log`. The process log goes to `data/logs/app.log`. |
 | `core/media.py` | Shared image and voice model instances, media folders, scene and portrait rendering. |
 | `core/image_backends.py` | The image backend interface and `SceneSubject` (who is in frame, doing what, where, with which reference), Gemini, and the HTTP client for `image_server`. |

@@ -124,6 +124,7 @@ async def generate_and_add_new_scenario(
         main_container,
         "✨ Generating New Scenario...",
         "The Dungeon Master is crafting a unique adventure...",
+        game_id=game_id,
     )
 
     try:

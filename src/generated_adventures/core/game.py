@@ -14,7 +14,7 @@ from datetime import datetime
 from pydantic_ai import ModelRetry, RunContext, Tool
 from pydantic_ai.tools import ToolDefinition
 
-from . import game_log, persistence
+from . import chair, game_log, persistence
 from .generation import gm, players, scenarios, scenes
 from .generation.actions import read_action
 from .knowledge import dice, turns
@@ -28,6 +28,7 @@ from .models import (
     Asset,
     Character,
     Game,
+    GameMasterBy,
     PromptType,
     ScenarioTemplate,
     Scene,
@@ -50,10 +51,20 @@ games: dict[str, Game] = {}
 OPENING_SCENE_ID = 1
 
 
-def create_new_game(players: int, ai_companions: int = 0) -> str:
+def create_new_game(
+    players: int,
+    ai_companions: int = 0,
+    agent_heroes: int = 0,
+    game_master: GameMasterBy = "built-in",
+) -> str:
     """Initializes a new game object and returns its ID."""
-    new_game = Game(players=players, ai_companions=ai_companions)
-    games[new_game.id] = new_game
+    new_game = Game(
+        players=players,
+        ai_companions=ai_companions,
+        agent_heroes=agent_heroes,
+        game_master=game_master,
+    )
+    _open(new_game)
     persistence.save_game(new_game)
     return new_game.id
 
@@ -62,8 +73,14 @@ def load_game(game_id: str) -> Game | None:
     """Load a game from disk into memory. Returns the Game if found, None otherwise."""
     game = persistence.load_game(game_id)
     if game:
-        games[game_id] = game
+        _open(game)
     return game
+
+
+def _open(game: Game) -> None:
+    games[game.id] = game
+    if game.game_master == "agent":
+        chair.GAME_MASTER.games.add(game.id)
 
 
 def select_scenario_for_game(game_id: str, scenario_id: str):
@@ -412,7 +429,7 @@ AskPerson = Callable[[str, str, str], Awaitable[str]]
 def ai_hero(game: Game, name: str) -> Character | None:
     """The AI-played hero a prompt's target name refers to, if any."""
     hero = find_hero(game, name)
-    return hero if hero and hero.played_by_ai else None
+    return hero if hero and hero.played_by == "ai" else None
 
 
 def find_hero(game: Game, name: str) -> Character | None:
@@ -437,7 +454,7 @@ async def ai_move(
     others = [
         c.name
         for c in game.characters
-        if c is not hero and (c.played_by_ai or ask_person is not None)
+        if c is not hero and (c.played_by == "ai" or ask_person is not None)
     ]
     return await players.decide_move(
         _seat(game, hero),
@@ -544,7 +561,7 @@ async def _talk(
     """One word to a hero and its answer: an AI companion's at once, a person's
     when they give it."""
     entry = _record(game, TableTalk(speaker=speaker, to=listener.name, message=message))
-    if listener.played_by_ai:
+    if listener.played_by == "ai":
         answer = await players.reply(_seat(game, listener), speaker, message)
     elif ask_person is not None:
         answer = await ask_person(speaker, listener.name, message)

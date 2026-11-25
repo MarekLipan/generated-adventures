@@ -48,10 +48,10 @@ keeps the face and gear from their portrait.*
 - **A seat for Claude:** play a hero from Claude, or any MCP client, while the
   game runs. It sees what a player sees and nothing more: there is no tool for
   the plot.
-- **Claude as game master:** an agent can take the game master's chair and run
-  the whole game: prepare the adventure, write every scene, roll its dice and
-  answer the players. The game holds it to the same plot rules as the built-in
-  game master, so with no AI companions it needs no Gemini key.
+- **Claude as game master:** set up a game whose game master is an agent, and
+  Claude (or any MCP client) runs it from the game master's chair: it prepares
+  the adventure, writes every scene, rolls its dice and answers the players. The
+  game holds it to the same plot rules as the built-in game master.
 
 ## How it works
 
@@ -140,21 +140,21 @@ the table, may ask the game master a question or talk to an AI companion, and
 takes the turn. AI companions still play their own heroes, dice are rolled by
 the game, and a turn can only be played once, from the browser or the seat.
 
-**Claude as game master.** The game master's chair is at
-`http://127.0.0.1:8000/gm/mcp`:
+**Claude as game master.** In the New Game dialog, choose *An agent* as the
+game master. Its chair is at `http://127.0.0.1:8000/gm/mcp`:
 
 ```bash
 claude mcp add --transport http adventures-gm http://127.0.0.1:8000/gm/mcp
 ```
 
-Then ask Claude to take the game master's chair and keep it. While it keeps
-coming back for work, every game master's job goes to it: it gets the prompt the
-built-in game master would, answers with the same structured reply, and the game
-checks that reply the same way, sending back a scene that breaks the plot rules.
-When it leaves, or stops answering for five minutes, the configured model takes
-over. AI companions never use the chair: they are players and must not know the
-plot. Use a different Claude session for the game master's chair and the seat at
-the table, so the players' side doesn't see the plot.
+Then ask Claude to take the game master's chair and keep it. Every game
+master's job of that game waits there for it: the prompt the built-in game
+master would get, to answer with the same structured reply, which the game
+checks the same way, sending back a scene that breaks the plot rules. A job the
+agent leaves untouched for five minutes goes to the next agent that asks. AI
+companions never use the chair: they are players and must not know the plot.
+Use a different Claude session for the game master's chair and the seat at the
+table, so the players' side doesn't see the plot.
 
 ## Performance
 

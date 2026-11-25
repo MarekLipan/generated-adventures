@@ -1,19 +1,18 @@
-"""The game master's chair: an outside agent, such as Claude, can take the game
-master's place.
+"""The game master's chair: an outside agent, such as Claude, runs the game.
 
-Every text-model call is a job for a role. While an agent sits in the game
-master's chair, the game master's jobs come here instead of going to the model:
-preparing the adventure, reading actions, writing scenes, answering the players'
-questions, recaps. The agent gets the same prompt the model would, answers with
-the same structured reply, and the game checks that reply as it checks the
-model's: the schema, the plot rules, and a rewrite when a scene breaks them.
-Players' jobs (AI companions) never come here, so the plot stays with the game
+Every text-model call is a job for a role. In a game whose game master is an
+agent (Game.game_master), the game master's jobs come here instead of going to
+the model: preparing the adventure, reading actions, writing scenes, answering
+the players' questions, recaps. The agent gets the same prompt the model would,
+answers with the same structured reply, and the game checks that reply as it
+checks the model's: the schema, the plot rules, and a rewrite when a scene
+breaks them. Players' jobs never come here, so the plot stays with the game
 master.
 
-The agent picks up jobs over MCP (webapp/mcp_gm.py). It sits down by asking for
-work and stays seated while it keeps coming back. One that hasn't been back for
-LEASE seconds has left: a job it hadn't finished fails, and the next job goes to
-the model again.
+Agents pick up jobs over MCP (webapp/mcp_gm.py). A job waits until an agent
+takes it, as long as that takes: the game has no other game master. A job whose
+agent goes quiet for LEASE seconds, or leaves, goes back in the queue for the
+next agent.
 
 A job's tools (the game master's dice) run here when the agent calls them, and
 their results go straight back to it, so a job is one request and one reply.
@@ -41,16 +40,12 @@ from pydantic_ai.profiles import ModelProfile
 
 from . import game_log
 
-# An agent that hasn't asked for work or answered for this long has left.
+# A job its agent hasn't touched for this long goes back in the queue.
 LEASE = 300  # seconds
-# How often a waiting job checks that its agent is still there.
+# How often a waiting job checks on its agent.
 CHECK_EVERY = 1.0  # seconds
 # How long next_job waits for work before telling the agent to ask again.
 MAX_WAIT = 30  # seconds
-
-
-class ChairEmptied(RuntimeError):
-    """The agent in the chair left before it finished a job."""
 
 
 @dataclass
@@ -64,6 +59,7 @@ class Job:
     tool_notes: list[str]
     reply: asyncio.Future[str]
     taken: bool = False
+    touched: float = 0.0  # when its agent last took it or worked on it
 
     def brief(self) -> str:
         """The job as the agent reads it."""
@@ -87,28 +83,37 @@ class Job:
 
 
 class Chair:
-    """One role's chair: the jobs waiting for the agent in it."""
+    """One role's chair: the games it runs, and the jobs waiting for an agent."""
 
     def __init__(self, role: str):
         self.role = role
+        self.games: set[str] = set()  # games whose game master is an agent
         self._jobs: dict[int, Job] = {}
         self._ids = itertools.count(1)
-        self._seen: float | None = None
+
+    def runs(self, game_id: str | None) -> bool:
+        """Whether this game's jobs come to the chair."""
+        return game_id is not None and game_id in self.games
 
     # --- The agent's side ---
 
-    def occupied(self) -> bool:
-        return self._seen is not None and time.monotonic() - self._seen < LEASE
-
-    async def next_job(self, wait: float = MAX_WAIT) -> Job | None:
-        """Sit down (or stay seated) and take the oldest job nobody has taken,
-        waiting up to ``wait`` seconds for one."""
+    async def next_job(
+        self, game_id: str | None = None, wait: float = MAX_WAIT
+    ) -> Job | None:
+        """Take the oldest job nobody has taken (of one game, if given), waiting
+        up to ``wait`` seconds for one."""
         until = time.monotonic() + min(wait, MAX_WAIT)
         while True:
-            self._seen = time.monotonic()
-            job = next((j for j in self._jobs.values() if not j.taken), None)
+            job = next(
+                (
+                    j
+                    for j in self._jobs.values()
+                    if not j.taken and game_id in (None, j.game_id)
+                ),
+                None,
+            )
             if job is not None:
-                job.taken = True
+                job.taken, job.touched = True, time.monotonic()
                 return job
             if time.monotonic() >= until:
                 return None
@@ -141,26 +146,16 @@ class Chair:
         job.reply.set_result(reply)
 
     def leave(self) -> None:
-        """Stand up. Jobs not yet answered fail; the next ones go to the model."""
-        self._seen = None
-        for job in list(self._jobs.values()):
-            self._fail(job)
+        """Stand up: every job taken and not answered goes back in the queue."""
+        for job in self._jobs.values():
+            job.taken = False
 
     def _job(self, job_id: int) -> Job:
-        self._seen = time.monotonic()
         job = self._jobs.get(job_id)
         if job is None or not job.taken:
             raise ValueError(f"No job {job_id} waiting for your answer")
+        job.touched = time.monotonic()
         return job
-
-    def _fail(self, job: Job) -> None:
-        self._jobs.pop(job.id, None)
-        if not job.reply.done():
-            job.reply.set_exception(
-                ChairEmptied(
-                    f"The {self.role} at the chair left before finishing job {job.id}."
-                )
-            )
 
     # --- The game's side ---
 
@@ -177,8 +172,8 @@ class Chair:
                         )
                         break
                     except TimeoutError:
-                        if not self.occupied():
-                            self._fail(job)
+                        if job.taken and time.monotonic() - job.touched > LEASE:
+                            job.taken = False  # its agent went quiet: requeue
             finally:
                 self._jobs.pop(job.id, None)  # answered, failed or given up on
             return ModelResponse(

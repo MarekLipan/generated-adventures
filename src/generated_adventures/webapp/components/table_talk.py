@@ -79,8 +79,8 @@ def _render_form(game_id: str, redraw) -> None:
     state = game_flow.get_game_state(game_id)
     if state is None:
         return
-    people = [c for c in state.characters if not c.played_by_ai]
-    companions = [c.name for c in state.characters if c.played_by_ai]
+    people = [c for c in state.characters if c.played_by == "person"]
+    companions = [c.name for c in state.characters if c.played_by == "ai"]
     if not people:
         return
 

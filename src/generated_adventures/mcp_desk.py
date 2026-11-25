@@ -89,9 +89,8 @@ def list_games(where: Where = "games", limit: int = 20) -> str:
     for path in files[:limit]:
         game = Game.model_validate_json(path.read_text(encoding="utf-8"))
         saved = datetime.fromtimestamp(path.stat().st_mtime)
-        party = ", ".join(
-            c.name + (" (AI)" if c.played_by_ai else "") for c in game.characters
-        )
+        played = {"person": "", "ai": " (AI)", "agent": " (agent)"}
+        party = ", ".join(c.name + played[c.played_by] for c in game.characters)
         lines.append(
             f"- {game.id}: {_scenario_name(where, game)}, {len(game.scenes)} scene(s), "
             f"saved {saved:%Y-%m-%d %H:%M}; party: {party or 'none yet'}"
