@@ -480,6 +480,9 @@ class Scene(BaseModel):
     )
 
 
+MAX_HEROES = 6  # in a party, whoever plays them
+
+
 class Game(BaseModel):
     """Represents the entire state of a single game instance."""
 
@@ -520,9 +523,9 @@ class Game(BaseModel):
     )
 
     @model_validator(mode="after")
-    def _has_a_hero(self) -> "Game":
-        if self.heroes < 1:
-            raise ValueError("A game needs at least one hero")
+    def _has_a_party(self) -> "Game":
+        if not 1 <= self.heroes <= MAX_HEROES:
+            raise ValueError(f"A party has 1 to {MAX_HEROES} heroes")
         return self
 
     @property

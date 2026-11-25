@@ -30,6 +30,13 @@ def test_save_load_round_trip(make_character):
     assert [c.name for c in loaded.characters] == ["Test Hero"]
 
 
+@pytest.mark.parametrize("seats", [(0, 0, 0), (2, 2, 3)])
+def test_a_party_has_one_to_six_heroes(seats):
+    with pytest.raises(ValueError, match="1 to 6 heroes"):
+        game.create_new_game(*seats)
+    game.create_new_game(2, 2, 2)
+
+
 def test_saved_game_is_listed(make_character):
     game_id = game.create_new_game(players=1)
     game.add_character_to_game(game_id, make_character())

@@ -48,7 +48,8 @@ keeps the face and gear from their portrait.*
 - **Pick up later:** games save after every turn; a narrated recap catches you up
   when you come back. Character sheets export to PDF.
 - **A table of agents:** when you set up a game, choose who plays each role:
-  each hero is played by a person, the game's AI player, or an agent, and the
+  each of up to six heroes is played by a person, the game's AI player, or an
+  agent, and the
   game master is the built-in one or an agent. Agents (Claude sessions, or
   anyone's MCP client) sit down over MCP, one per seat: a hero's seat sees what
   a player sees and nothing more, and the game master's chair holds the game

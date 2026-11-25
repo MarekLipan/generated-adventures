@@ -13,6 +13,7 @@ from nicegui import ui
 
 from generated_adventures.core import game_log, media
 from generated_adventures.core.config import settings
+from generated_adventures.core.models import MAX_HEROES
 from generated_adventures.webapp.services import game_flow
 
 from .components.resume import resume_game
@@ -128,12 +129,14 @@ def main_page():
         """Dialog for new game setup then launches scenario selection."""
         with ui.dialog() as dialog, ui.card().classes("fantasy-panel"):
             ui.label("⚔️ Begin Your Quest").classes("text-h5 mb-4")
-            players_input = ui.number(label="Number of Players", value=1, min=0)
+            players_input = ui.number(
+                label="Number of Players", value=1, min=0, max=MAX_HEROES
+            )
             companions_input = ui.number(
-                label="AI companions", value=0, min=0, max=3
+                label="AI companions", value=0, min=0, max=MAX_HEROES
             ).tooltip("Heroes played by the game's own AI player")
             agents_input = ui.number(
-                label="Agents' heroes", value=0, min=0, max=6
+                label="Agents' heroes", value=0, min=0, max=MAX_HEROES
             ).tooltip(
                 "Heroes played by outside agents, such as Claude, each from its "
                 "seat at the table (/seat/mcp)"
@@ -150,8 +153,11 @@ def main_page():
             def start(_e=None):
                 fields = (players_input, companions_input, agents_input)
                 counts = [int(i.value or 0) for i in fields]
-                if sum(counts) < 1:
-                    ui.notify("The party needs at least one hero.", type="warning")
+                if not 1 <= sum(counts) <= MAX_HEROES:
+                    ui.notify(
+                        f"A party has 1 to {MAX_HEROES} heroes, whoever plays them.",
+                        type="warning",
+                    )
                     return
                 dialog.submit((*counts, gm_input.value))
 
