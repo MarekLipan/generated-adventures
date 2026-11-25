@@ -200,6 +200,7 @@ async def test_every_seat_tool_is_listed():
         "list_tables",
         "sit_down",
         "stand_up",
+        "choose_hero",
         "look",
         "ask_game_master",
         "talk_to",

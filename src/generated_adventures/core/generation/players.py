@@ -14,12 +14,15 @@ tools, so two agents can't talk in circles.
 
 A dice check needs no model at all: the game asked for the roll, so there is
 nothing to decide, and the game rolls the die.
+
+Before the game, it chooses its hero from the archetypes left, as a person does.
 """
 
 import logging
 import random
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Literal
 
 from pydantic import BaseModel, Field
 from pydantic_ai import Tool
@@ -28,8 +31,13 @@ from pydantic_ai.usage import UsageLimits
 from .. import game_log
 from ..character_updates import format_inventory
 from ..llm import call_with_retries, text_agent
-from ..models import Character, PromptType, Scene
-from ..prompts import build_player_prompt, player_move_request, player_reply_request
+from ..models import Character, GeneratedArchetype, PromptType, Scene
+from ..prompts import (
+    build_hero_choice_prompt,
+    build_player_prompt,
+    player_move_request,
+    player_reply_request,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +60,14 @@ class PlayerMove(BaseModel):
 
 class PlayerReply(BaseModel):
     reply: str = Field(..., description="What your hero says back, out loud")
+
+
+class HeroChoice(BaseModel):
+    """The hero a player chooses to play; the game master writes it."""
+
+    archetype: str = Field(..., description="The archetype's name, exactly as written")
+    gender: Literal["male", "female", "nonbinary"]
+    age: Literal["young", "adult", "middle-aged", "older"]
 
 
 @dataclass
@@ -117,6 +133,21 @@ async def reply(seat: Seat, speaker: str, message: str) -> str:
         agent.run, seat.prompt(player_reply_request(seat.hero.name, speaker, message))
     )
     return result.output.reply.strip()
+
+
+async def choose_hero(
+    setting: str, party: list[Character], archetypes: list[GeneratedArchetype]
+) -> tuple[GeneratedArchetype, HeroChoice]:
+    """The hero the AI player chooses from ``archetypes``, what is left."""
+    agent = text_agent(HeroChoice, role="player")
+    sheets = "\n\n".join(character_sheet(c) for c in party)
+    result = await call_with_retries(
+        agent.run, build_hero_choice_prompt(setting, sheets, archetypes)
+    )
+    choice = result.output
+    name = _closest_option(choice.archetype, [a.name for a in archetypes])
+    game_log.record("AI player", {"chose": name, "gender": choice.gender})
+    return next(a for a in archetypes if a.name == name), choice
 
 
 def character_sheet(hero: Character) -> str:

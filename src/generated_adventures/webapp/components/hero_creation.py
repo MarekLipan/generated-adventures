@@ -7,6 +7,10 @@ Replaces the old "generate 6 full characters, pick N" flow. Instead:
   3. Only then do we spend a portrait render + a lore call to build that one hero,
      whose face resembles the uploaded photo (when provided).
   4. The player can rename or regenerate before confirming.
+
+A seat a person doesn't play can instead be left to its player (the game's AI
+player, or an agent at its seat), who chooses from the archetypes left; at a
+table without people, every seat's player does (see game_flow).
 """
 
 import asyncio
@@ -141,7 +145,7 @@ async def start_hero_creation(main_container, game_id: str, scenario_name: str):
 async def _on_style_chosen(
     main_container, game_id: str, scenario_name: str, art_style: str
 ):
-    """Persist the chosen style, generate archetypes, then start the party loop."""
+    """Persist the chosen style, have the archetypes written, then choose heroes."""
     game_flow.set_art_style(game_id, art_style)
 
     show_loading(
@@ -152,16 +156,7 @@ async def _on_style_chosen(
     )
 
     try:
-        scenario = game_flow.get_scenario_for_game(game_id)
-        scenario_details = scenario.dm_notes if scenario else None
-        # Match hero stature to the scenario's stakes (aspiring locals vs legends).
-        scenario_scale = (scenario.scale if scenario else "") or "any"
-        archetypes = await game_flow.generate_archetypes(
-            scenario_name=scenario_name,
-            scenario_details=scenario_details,
-            scale=scenario_scale,
-            game_id=game_id,
-        )
+        await game_flow.offer_archetypes(game_id)
     except Exception as e:
         show_api_error(
             main_container,
@@ -174,39 +169,36 @@ async def _on_style_chosen(
         )
         return
 
-    await create_hero_for_player(
-        main_container,
-        game_id,
-        scenario_name,
-        archetypes,
-        player_index=1,
-        chosen_archetypes=set(),
-    )
+    await continue_hero_creation(main_container, game_id)
 
 
-async def create_hero_for_player(
-    main_container,
-    game_id: str,
-    scenario_name: str,
-    archetypes,
-    player_index: int,
-    chosen_archetypes: set,
-):
-    """Show archetype cards + optional photo upload for one player."""
+async def continue_hero_creation(main_container, game_id: str):
+    """The next seat to choose a hero for; once there is none, the seats left to
+    their players choose, then the party is ready."""
+    seat = game_flow.next_seat_to_choose(game_id)
+    if seat is not None:
+        await create_hero_for_player(main_container, game_id, seat)
+    elif game_flow.choosing_heroes(game_id):
+        game_flow.open_choosing(game_id)
+        _show_players_choosing(main_container, game_id)
+    else:
+        show_character_overview(main_container, game_id)
+
+
+async def create_hero_for_player(main_container, game_id: str, seat: int):
+    """Show archetype cards + optional photo upload for one seat."""
     game_state = game_flow.get_game_state(game_id)
     if not game_state:
         logger.error("Game state not found in create_hero_for_player")
         return
 
-    title, intro = _seat_heading(game_state, player_index, "Create")
-    for_person = game_state.played_by_at(player_index) == "person"
+    title, intro = _seat_heading(game_state, seat, "Create")
+    played_by = game_state.played_by_at(seat)
     # Photo bytes uploaded for this player (mutable holder shared with the handler).
     photo_holder = {"bytes": None, "suffix": ".jpg", "name": None}
     # The player's choices for this hero: gender (pronouns in the narration) and
     # apparent age (the text model never sees the photo, so it would guess).
     choices = {"gender": "male", "age": "adult"}
-
-    available = [a for a in archetypes if a.name not in chosen_archetypes]
 
     main_container.clear()
     with main_container:
@@ -214,9 +206,12 @@ async def create_hero_for_player(
             ui.label(title).classes("text-h4 mb-2")
             ui.label(intro).classes("text-sm fantasy-text-muted mb-4")
 
+            if played_by != "person":
+                _let_them_choose_card(main_container, game_id, seat, played_by)
+
             # --- Photo upload (players only: a companion's face is invented) ---
             photo_card = ui.card().classes("w-full mb-6 p-4")
-            photo_card.set_visibility(for_person)
+            photo_card.set_visibility(played_by == "person")
             with photo_card:
                 ui.label("📸 Your Photo (optional)").classes(
                     "text-h6 fantasy-text-gold mb-2"
@@ -240,14 +235,6 @@ async def create_hero_for_player(
                         f"✓ Photo ready: {e.name} — your hero will resemble you."
                     )
                     status_label.classes(replace="text-xs fantasy-text-gold mb-2")
-
-                def _on_remove(_e=None):
-                    photo_holder["bytes"] = None
-                    photo_holder["name"] = None
-                    status_label.set_text(
-                        "No photo uploaded — your hero's face will be invented."
-                    )
-                    status_label.classes(replace="text-xs fantasy-text-muted mb-2")
 
                 ui.upload(
                     on_upload=_on_upload,
@@ -287,7 +274,7 @@ async def create_hero_for_player(
             # --- Archetype cards ---
             ui.label("🛡️ Choose an Archetype").classes("text-h5 fantasy-text-gold mb-3")
             with ui.grid(columns=2).classes("w-full gap-4"):
-                for archetype in available:
+                for archetype in game_flow.archetypes_left(game_id):
                     with ui.card().classes("character-card w-full"):
                         ui.label(archetype.name).classes(
                             "text-h6 font-bold fantasy-text-gold"
@@ -306,10 +293,7 @@ async def create_hero_for_player(
                                 _do_generate_hero(
                                     main_container,
                                     game_id,
-                                    scenario_name,
-                                    archetypes,
-                                    player_index,
-                                    chosen_archetypes,
+                                    seat,
                                     a,
                                     photo_holder,
                                     choices,
@@ -318,13 +302,30 @@ async def create_hero_for_player(
                         ).classes("w-full mt-2")
 
 
+def _let_them_choose_card(main_container, game_id: str, seat: int, played_by: str):
+    """For a seat a person doesn't play: leave the choice to its player."""
+    who = "the AI player" if played_by == "ai" else "the agent who sits down here"
+
+    async def let_them_choose():
+        game_flow.let_choose(game_id, seat)
+        await continue_hero_creation(main_container, game_id)
+
+    with ui.card().classes("w-full mb-6 p-4"):
+        ui.label("🎲 Or Let Them Choose").classes("text-h6 fantasy-text-gold mb-2")
+        ui.label(
+            f"Leave this hero to {who}: it chooses from the archetypes left once "
+            "you're done, and the Dungeon Master writes the hero."
+        ).classes("text-xs fantasy-text-muted mb-3")
+        ui.button(
+            "🎲 Let Them Choose",
+            on_click=lambda _e=None: asyncio.create_task(let_them_choose()),
+        ).props("outline")
+
+
 async def _do_generate_hero(
     main_container,
     game_id: str,
-    scenario_name: str,
-    archetypes,
-    player_index: int,
-    chosen_archetypes: set,
+    seat: int,
     archetype,
     photo_holder: dict,
     choices: dict,
@@ -344,7 +345,7 @@ async def _do_generate_hero(
         try:
             photo_path = game_flow.save_player_photo(
                 game_id,
-                player_index,
+                seat,
                 photo_holder["bytes"],
                 photo_holder.get("suffix", ".jpg"),
             )
@@ -352,24 +353,15 @@ async def _do_generate_hero(
             logger.error(f"Failed to save player photo: {e}", exc_info=True)
             photo_path = None
 
-    game_state = game_flow.get_game_state(game_id)
-    art_style = game_state.art_style if game_state else "painterly_hero"
-    scenario = game_flow.get_scenario_for_game(game_id)
-    scenario_details = scenario.dm_notes if scenario else None
-
     try:
-        hero = await game_flow.generate_hero(
-            game_id=game_id,
-            scenario_name=scenario_name,
-            archetype=archetype,
-            art_style=art_style,
-            player_index=player_index,
-            scenario_details=scenario_details,
-            photo_path=photo_path,
-            custom_name=custom_name,
+        hero = await game_flow.write_hero(
+            game_id,
+            seat,
+            archetype,
             gender=choices.get("gender", "unspecified"),
             age=choices.get("age", "unspecified"),
-            scale=(scenario.scale if scenario else "") or "any",
+            name=custom_name,
+            photo_path=photo_path,
         )
     except Exception as e:
         show_api_error(
@@ -381,10 +373,7 @@ async def _do_generate_hero(
                 _do_generate_hero(
                     main_container,
                     game_id,
-                    scenario_name,
-                    archetypes,
-                    player_index,
-                    chosen_archetypes,
+                    seat,
                     archetype,
                     photo_holder,
                     choices,
@@ -396,16 +385,7 @@ async def _do_generate_hero(
 
     try:
         _show_hero_preview(
-            main_container,
-            game_id,
-            scenario_name,
-            archetypes,
-            player_index,
-            chosen_archetypes,
-            archetype,
-            photo_holder,
-            choices,
-            hero,
+            main_container, game_id, seat, archetype, photo_holder, choices, hero
         )
     except RuntimeError as e:
         # The browser client can disappear during a long generation (e.g. a
@@ -417,10 +397,7 @@ async def _do_generate_hero(
 def _show_hero_preview(
     main_container,
     game_id: str,
-    scenario_name: str,
-    archetypes,
-    player_index: int,
-    chosen_archetypes: set,
+    seat: int,
     archetype,
     photo_holder: dict,
     choices: dict,
@@ -428,7 +405,7 @@ def _show_hero_preview(
 ):
     """Preview a generated hero with rename / regenerate / confirm controls."""
     game_state = game_flow.get_game_state(game_id)
-    title = _seat_heading(game_state, player_index, "Meet")[0] if game_state else ""
+    title = _seat_heading(game_state, seat, "Meet")[0] if game_state else ""
 
     main_container.clear()
     with main_container:
@@ -458,15 +435,7 @@ def _show_hero_preview(
                     "✅ Confirm This Hero",
                     on_click=lambda _e=None: asyncio.create_task(
                         _confirm_hero(
-                            main_container,
-                            game_id,
-                            scenario_name,
-                            archetypes,
-                            player_index,
-                            chosen_archetypes,
-                            archetype,
-                            hero,
-                            name_input.value,
+                            main_container, game_id, seat, hero, name_input.value
                         )
                     ),
                 ).classes("text-lg")
@@ -477,10 +446,7 @@ def _show_hero_preview(
                             _do_generate_hero(
                                 main_container,
                                 game_id,
-                                scenario_name,
-                                archetypes,
-                                player_index,
-                                chosen_archetypes,
+                                seat,
                                 archetype,
                                 photo_holder,
                                 choices,
@@ -492,30 +458,13 @@ def _show_hero_preview(
                 ui.button(
                     "↩ Pick a Different Archetype",
                     on_click=lambda _e=None: asyncio.create_task(
-                        create_hero_for_player(
-                            main_container,
-                            game_id,
-                            scenario_name,
-                            archetypes,
-                            player_index,
-                            chosen_archetypes,
-                        )
+                        create_hero_for_player(main_container, game_id, seat)
                     ),
                 ).props("flat")
 
 
-async def _confirm_hero(
-    main_container,
-    game_id: str,
-    scenario_name: str,
-    archetypes,
-    player_index: int,
-    chosen_archetypes: set,
-    archetype,
-    hero,
-    final_name: str,
-):
-    """Lock in a hero and move to the next player or the party overview."""
+async def _confirm_hero(main_container, game_id: str, seat: int, hero, final_name: str):
+    """Lock in a hero and move on to the next seat or the party overview."""
     if final_name and final_name.strip():
         new_name = final_name.strip()
         old_name = hero.name
@@ -528,22 +477,90 @@ async def _confirm_hero(
             hero.personality = _rename_in_text(hero.personality, old_name, new_name)
         hero.name = new_name
 
-    game_state = game_flow.get_game_state(game_id)
-    if not game_state:
-        logger.error("Game state not found after confirming hero")
-        return
-    hero.played_by = game_state.played_by_at(player_index)
-    game_flow.add_character(game_id, hero)
-    chosen_archetypes.add(archetype.name)
+    game_flow.cast_hero(game_id, seat, hero)
+    await continue_hero_creation(main_container, game_id)
 
-    if len(game_state.characters) < game_state.heroes:
-        await create_hero_for_player(
-            main_container,
-            game_id,
-            scenario_name,
-            archetypes,
-            player_index + 1,
-            chosen_archetypes,
-        )
-    else:
-        show_character_overview(main_container, game_id)
+
+# --- The seats their players choose -----------------------------------------------
+
+
+def _show_players_choosing(main_container, game_id: str):
+    """Follow the seats left to their players until every hero is written. The
+    person may still choose a hero for a seat whose player hasn't."""
+    main_container.clear()
+    shown: list[tuple] = []
+    with main_container:
+        with ui.card().classes("fantasy-panel w-full max-w-3xl"):
+            ui.label("🎲 The Players Choose Their Heroes").classes("text-h4 mb-2")
+            ui.label(
+                "Each of these heroes is chosen by its player from the archetypes "
+                "left, then written by the Dungeon Master."
+            ).classes("text-sm fantasy-text-muted mb-4")
+            rows = ui.column().classes("w-full gap-3")
+
+        def follow():
+            if not game_flow.choosing_heroes(game_id):
+                timer.cancel()
+                show_character_overview(main_container, game_id)
+                return
+            statuses = game_flow.seats_left_to_players(game_id)
+            now = [(s.seat, s.state, s.text) for s in statuses]
+            if now == shown:
+                return
+            shown[:] = now
+            game_state = game_flow.get_game_state(game_id)
+            rows.clear()
+            with rows:
+                for status in statuses:
+                    _seat_row(main_container, game_id, game_state, status)
+
+        timer = ui.timer(1.0, follow)
+        follow()
+
+
+def _seat_row(main_container, game_id: str, game_state, status):
+    label = _seat_label(game_state, status.seat)
+    with ui.card().classes("w-full p-3"):
+        ui.label(label).classes("text-h6 fantasy-text-gold")
+        if status.state == "done":
+            ui.label(f"✓ {status.text} is ready.").classes("text-sm")
+            return
+        if status.state == "writing":
+            with ui.row().classes("items-center gap-2"):
+                ui.spinner(size="sm")
+                ui.label(
+                    f"Chose {status.text}; the Dungeon Master is writing the hero..."
+                    if status.text
+                    else "The AI player is choosing..."
+                ).classes("text-sm")
+            return
+        if status.state == "failed":
+            ui.label(f"⚠️ {status.text}").classes("text-sm fantasy-accent-red")
+        else:
+            ui.label(
+                "Waiting for an agent to sit down at /seat/mcp and choose."
+            ).classes("text-sm fantasy-text-muted")
+
+        async def choose_for_them():
+            game_flow.choose_for(game_id, status.seat)
+            await create_hero_for_player(main_container, game_id, status.seat)
+
+        with ui.row().classes("gap-2 mt-2"):
+            if status.state == "failed":
+                ui.button(
+                    "Try Again",
+                    on_click=lambda _e=None: game_flow.retry_hero(game_id, status.seat),
+                )
+            ui.button(
+                "Choose for Them",
+                on_click=lambda _e=None: asyncio.create_task(choose_for_them()),
+            ).props("flat")
+
+
+def _seat_label(game_state, seat: int) -> str:
+    """A seat a person doesn't play, as the choosing panel names it."""
+    if game_state.played_by_at(seat) == "ai":
+        n = seat - game_state.players
+        return f"🤖 AI Companion {n} of {game_state.ai_companions}"
+    n = seat - game_state.players - game_state.ai_companions
+    return f"🪑 Agent's Hero {n} of {game_state.agent_heroes}"

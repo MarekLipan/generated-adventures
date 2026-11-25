@@ -1,7 +1,9 @@
 """Seats at the table: an agent, such as Claude, plays a hero from any MCP client.
 
-A game is set up with heroes for agents (Character.played_by "agent"). An agent
-sits down in one of their seats and plays that hero; several agents, from as
+A game is set up with heroes for agents (Character.played_by "agent"). While
+its heroes are chosen, an agent may choose the hero of an agent's seat left to
+its player, and sits in that seat once the game master has written it; or it
+sits down in the seat of a hero the host chose. It plays that hero; several agents, from as
 many sessions or machines, play several heroes, and the people and the game's AI
 companions play the rest. One agent holds a seat at a time (by its MCP session);
 it keeps the seat while it keeps coming back.
@@ -39,7 +41,8 @@ seat = MCPServer(
     title="Generated Adventures: a seat at the table",
     instructions=(
         "You play a hero in a tabletop adventure run by a game master. Start "
-        "with list_tables, then sit_down in a free agent's seat. Each scene, "
+        "with list_tables. At a table whose heroes are being chosen, look and "
+        "choose_hero; otherwise sit_down in a free agent's seat. Each scene, "
         "look, and before acting you may ask the game master about what your "
         "hero can see (questions are scarce) or talk to another hero. Then "
         "take_turn. The scene is played once every hero has moved: look with "
@@ -54,14 +57,26 @@ ACTS = ToolAnnotations(read_only_hint=False, open_world_hint=False)
 @seat.tool(annotations=LOOKS)
 @refusals
 async def list_tables() -> str:
-    """Games under way: id, scenario, scene, and each hero with who plays it.
-    You can sit in an agent's seat that is free."""
+    """Games under way or being set up: id, scenario, where it stands, and each
+    hero with who plays it. You can sit in an agent's seat that is free, or
+    choose a hero where agents' heroes are still to be chosen."""
     lines = []
     for game_id, scenario, _summary in game_flow.list_saved_games():
         state = game_flow.load_game(game_id)
-        if state is None or not state.scenes:
+        if state is None:
             continue
-        status = state.scenes[-1].game_status
+        if state.scenes:
+            scene = state.scenes[-1]
+            where = f"scene {scene.id} ({scene.game_status})"
+        elif game_flow.choosing_heroes(game_id):
+            free = game_flow.heroes_to_choose(game_id)
+            where = "choosing heroes" + (
+                f", {free} agent's hero(es) for you to choose" if free else ""
+            )
+        elif state.characters and len(state.characters) == state.heroes:
+            where = "the party is ready, about to begin"
+        else:
+            continue
         heroes = []
         for c in state.characters:
             who = WHO[c.played_by]
@@ -70,8 +85,7 @@ async def list_tables() -> str:
                 who += ", seat taken" if taken else ", seat free"
             heroes.append(f"{c.name} ({who})")
         lines.append(
-            f"- {game_id}: {scenario}, scene {state.scenes[-1].id} ({status}); "
-            f"heroes: {', '.join(heroes)}"
+            f"- {game_id}: {scenario}, {where}; heroes: {', '.join(heroes) or 'none yet'}"
         )
     return "\n".join(lines) or "No games under way. Start one in the web app."
 
@@ -80,7 +94,7 @@ async def list_tables() -> str:
 @refusals
 async def sit_down(game_id: str, hero: str, ctx: Context) -> str:
     """Sit in the seat of a hero an agent plays, and look at the table."""
-    _game(game_id)
+    _any_game(game_id)
     game_flow.take_seat(game_id, hero, _holder(ctx))
     return await look(game_id, ctx=ctx)
 
@@ -100,8 +114,16 @@ async def look(game_id: str, ctx: Context, wait_seconds: int = 0) -> str:
     of whom, who has moved, what was said at the table, questions waiting for
     your answer, your questions left for the game master, the story map and the
     party's sheets. With wait_seconds (30 at most), first waits for something
-    new: the next scene, or a question for your hero."""
-    _game(game_id)
+    new: the next scene, or a question for your hero.
+
+    While the table's heroes are chosen: the setting, the archetypes left for
+    agents to choose, and the party so far; waiting, for any change."""
+    if not _any_game(game_id).scenes:
+        if wait_seconds > 0:
+            await _wait_for_setup(game_id, ctx, min(wait_seconds, MAX_WAIT))
+        state = _any_game(game_id)
+        if not state.scenes:
+            return _setup(state, ctx)
     mine = _mine(game_id, ctx)
     game_flow.open_turn(game_id)
     if wait_seconds > 0:
@@ -111,10 +133,33 @@ async def look(game_id: str, ctx: Context, wait_seconds: int = 0) -> str:
 
 @seat.tool(annotations=ACTS)
 @refusals
+async def choose_hero(
+    game_id: str,
+    archetype: str,
+    gender: str,
+    age: str,
+    ctx: Context,
+    name: str | None = None,
+) -> str:
+    """While a table's heroes are chosen, choose the hero of a free agent's seat:
+    one of the archetypes left (look lists them), the hero's gender (male,
+    female or nonbinary) and apparent age (young, adult, middle-aged or older),
+    and a name if you like (the game master names the hero otherwise). The game
+    master writes the hero, and you sit in its seat."""
+    picked = game_flow.choose_hero(game_id, _holder(ctx), archetype, gender, age, name)
+    return (
+        f"You chose {picked}. The game master is writing your hero: look with "
+        "wait_seconds to meet them."
+    )
+
+
+@seat.tool(annotations=ACTS)
+@refusals
 async def ask_game_master(game_id: str, hero: str, question: str, ctx: Context) -> str:
     """Ask the game master about something your hero could see, hear or know
     right now, before you act. Uses one of the hero's scarce questions; the
     answer becomes part of the story."""
+    _game(game_id)
     name = _yours(game_id, hero, ctx)
     return await game_flow.ask_game_master(game_id, name, question)
 
@@ -125,6 +170,7 @@ async def talk_to(game_id: str, hero: str, to: str, message: str, ctx: Context) 
     """Say something to another hero, in character, to plan together. An AI
     companion answers at once; a person or an agent answers when they can, and
     look shows it."""
+    _game(game_id)
     name = _yours(game_id, hero, ctx)
     reply = await game_flow.say(game_id, name, to, message)
     if reply is None:
@@ -205,6 +251,69 @@ async def take_turn(
 
 
 # --- What a seat sees ----------------------------------------------------------------
+
+
+def _setup(state: Game, ctx: Context | None) -> str:
+    """The table while its heroes are chosen, or the party ready to begin."""
+    game_id = state.id
+    me = _holder(ctx)
+    mine = _mine(game_id, ctx)
+    choosing = game_flow.choosing_heroes(game_id)
+    parts = ["# The party is being made" if choosing else "# The party is ready"]
+    setting = game_flow.public_setting(game_id)
+    if setting:
+        parts.append("## The setting\n" + setting)
+    if mine:
+        parts.append(f"You play {', '.join(mine)}.")
+    for status in game_flow.seats_left_to_players(game_id):
+        if status.holder != me:
+            continue
+        if status.state == "writing":
+            parts.append(
+                f"The game master is writing your hero ({status.text}); look with "
+                "wait_seconds to meet them."
+            )
+        elif status.state == "failed":
+            parts.append(
+                f"Writing your hero failed: {status.text} The host can try again."
+            )
+    to_choose = game_flow.heroes_to_choose(game_id)
+    if to_choose:
+        left = "\n".join(
+            f"- {a.name} ({a.role}): {a.hook}"
+            for a in game_flow.archetypes_left(game_id)
+        )
+        parts.append(
+            f"## Choose a hero (choose_hero)\n{to_choose} agent's hero(es) still to "
+            f"choose. The archetypes left:\n{left}\n\nGive gender (male, female or "
+            "nonbinary) and age (young, adult, middle-aged or older); a name if "
+            "you like."
+        )
+    elif choosing:
+        parts.append(
+            "No agent's hero waits for a choice now: the host is choosing, or the "
+            "game master is writing the heroes chosen. Look with wait_seconds."
+        )
+    else:
+        parts.append(
+            "The party is ready. The adventure begins when the host starts it in "
+            "the web app; look with wait_seconds."
+        )
+    sheets = game_flow.character_sheets(game_id)
+    if sheets:
+        parts.append("## The party so far\n" + "\n\n".join(sheets))
+    return "\n\n".join(parts)
+
+
+async def _wait_for_setup(game_id: str, ctx: Context | None, wait: float) -> None:
+    """Until the setup view changes, the adventure begins, or ``wait`` seconds."""
+    before = _setup(_any_game(game_id), ctx)
+    until = asyncio.get_running_loop().time() + wait
+    while asyncio.get_running_loop().time() < until:
+        state = _any_game(game_id)
+        if state.scenes or _setup(state, ctx) != before:
+            return
+        await asyncio.sleep(game_flow.POLL_SECONDS)
 
 
 def _table(state: Game, mine: list[str]) -> str:
@@ -347,9 +456,17 @@ def _yours(game_id: str, hero: str, ctx: Context | None) -> str:
 
 
 def _game(game_id: str) -> Game:
+    """A game under way: ValueError for one still being set up."""
+    state = _any_game(game_id)
+    if not state.scenes:
+        raise ValueError("The adventure hasn't begun yet; look to see the table")
+    return state
+
+
+def _any_game(game_id: str) -> Game:
     state = game_flow.load_game(game_id)
-    if state is None or not state.scenes:
-        raise ValueError(f"No game under way with id {game_id}; try list_tables")
+    if state is None:
+        raise ValueError(f"No game with id {game_id}; try list_tables")
     return state
 
 

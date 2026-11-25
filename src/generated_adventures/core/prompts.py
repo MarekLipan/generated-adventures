@@ -1108,3 +1108,23 @@ How to play:
   about the world or its people.
 - Keep the story moving: follow leads from the story map, question people, try things,
   and use what the party's skills and gear are good for."""
+
+
+def build_hero_choice_prompt(
+    setting: str, party: str, archetypes: list[GeneratedArchetype]
+) -> str:
+    """The game's AI player chooses the hero it will play, from what is left."""
+    offered = "\n".join(f"- {a.name} ({a.role}): {a.hook}" for a in archetypes)
+    return f"""You are a player at a tabletop role-playing game, about to choose the hero you
+will play. The game master offers these archetypes:
+{offered}
+
+THE SETTING:
+{setting or "Not described."}
+
+THE PARTY SO FAR:
+{party or "No one yet: you choose first."}
+
+Choose the archetype you would most enjoy playing that the party needs, by its name
+exactly as written, and your hero's gender and apparent age. The game master writes
+the hero from your choice."""

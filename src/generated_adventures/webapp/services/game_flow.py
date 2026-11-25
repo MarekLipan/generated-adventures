@@ -13,6 +13,7 @@ import logging
 import pathlib
 import time
 from dataclasses import dataclass, field
+from typing import cast
 
 from generated_adventures.core import (
     chair,
@@ -130,13 +131,6 @@ def get_game_state(game_id: str) -> Game | None:
     return game.get_game_state(game_id)
 
 
-# --- Characters ------------------------------------------------------------------
-
-
-def add_character(game_id: str, character: Character) -> None:
-    game.add_character_to_game(game_id, character)
-
-
 # --- Archetypes & photo-based heroes ----------------------------------------------
 
 
@@ -165,23 +159,6 @@ def _used_names() -> list[str]:
     return sorted(n for n in names if n and n.strip())
 
 
-async def generate_archetypes(
-    scenario_name: str,
-    scenario_details: str | None = None,
-    num_archetypes: int = 5,
-    scale: str = "any",
-    game_id: str | None = None,
-) -> list[GeneratedArchetype]:
-    """Generate scenario-tailored hero archetypes for players to pick from."""
-    with game_log.for_game(game_id):
-        return await characters.generate_archetypes(
-            scenario_name=scenario_name,
-            scenario_details=scenario_details,
-            num_archetypes=num_archetypes,
-            scale=scale,
-        )
-
-
 def save_player_photo(
     game_id: str, player_index: int, content: bytes, suffix: str = ".jpg"
 ) -> pathlib.Path:
@@ -198,35 +175,315 @@ def save_player_photo(
     return photo_path
 
 
-async def generate_hero(
+async def write_hero(
     game_id: str,
-    scenario_name: str,
+    seat: int,
     archetype: GeneratedArchetype,
-    art_style: str,
-    player_index: int,
-    scenario_details: str | None = None,
+    gender: str,
+    age: HeroAge,
+    name: str | None = None,
     photo_path: pathlib.Path | None = None,
-    custom_name: str | None = None,
-    gender: str = "unspecified",
-    scale: str = "any",
-    age: HeroAge = "unspecified",
 ) -> Character:
-    """Generate a single hero (lore + portrait) from a chosen archetype."""
+    """The game master writes the hero of ``seat`` from an archetype, and its
+    portrait is painted (like the person in ``photo_path``, when given)."""
+    state = _state(game_id)
+    scenario = game.get_scenario_from_game(game_id)
     with game_log.for_game(game_id):
         return await characters.generate_hero(
             game_id=game_id,
-            scenario_name=scenario_name,
-            scenario_details=scenario_details,
+            scenario_name=scenario.name if scenario else "",
+            scenario_details=scenario.dm_notes if scenario else None,
             archetype=archetype,
-            art_style=art_style,
-            player_index=player_index,
+            art_style=state.art_style,
+            player_index=seat,
             photo_path=photo_path,
-            custom_name=custom_name,
+            custom_name=name,
             gender=gender,
             age=age,
             avoid_names=_used_names(),
-            scale=scale,
+            scale=(scenario.scale if scenario else "") or "any",
         )
+
+
+# --- Choosing the heroes ------------------------------------------------------------
+#
+# The game master offers archetypes for the scenario, a few more than the party
+# has heroes, and each hero is written from one. The person setting up the game
+# chooses for the people's seats, and for any other seat they like; a seat they
+# leave to its player is chosen by that player from what is left once they are
+# done: by the game's AI player, or by an agent at its seat (mcp_seat). At a
+# table without people, every seat's player chooses. A hero chosen that way is
+# written without a preview, and the agent who chose it sits in its seat.
+
+GENDERS = ("male", "female", "nonbinary")
+AI_CHOICE_TRIES = 3  # an agent may take the AI player's pick while it decides
+
+
+@dataclass
+class Choice:
+    """What a seat's player chose; the game master writes the hero from it."""
+
+    archetype: GeneratedArchetype
+    gender: str
+    age: HeroAge
+    name: str | None = None
+    holder: str | None = None  # the agent who chose it, who sits in the seat
+
+
+@dataclass
+class Casting:
+    archetypes: list[GeneratedArchetype]
+    heroes: dict[int, str] = field(default_factory=dict)  # seat -> its hero
+    theirs: set[int] = field(default_factory=set)  # seats their players choose
+    choices: dict[int, Choice] = field(default_factory=dict)
+    making: dict[int, asyncio.Task[None]] = field(default_factory=dict)
+    open: bool = False  # the person is done: the players choose
+    ai_choosing: asyncio.Lock = field(default_factory=asyncio.Lock)
+
+
+@dataclass
+class SeatStatus:
+    """Where a seat left to its player stands, for the page and the seats."""
+
+    seat: int
+    played_by: PlayedBy
+    state: str  # "waiting", "writing", "failed" or "done"
+    text: str  # the hero, the archetype chosen, or why it failed
+    holder: str | None = None  # the agent who chose
+
+
+_castings: dict[str, Casting] = {}
+
+
+async def offer_archetypes(game_id: str) -> list[GeneratedArchetype]:
+    """The game master's archetypes for the game's scenario; the choosing of
+    heroes begins. Without people at the table, every seat's player chooses."""
+    state = _state(game_id)
+    scenario = game.get_scenario_from_game(game_id)
+    with game_log.for_game(game_id):
+        archetypes = await characters.generate_archetypes(
+            scenario_name=scenario.name if scenario else "",
+            scenario_details=scenario.dm_notes if scenario else None,
+            num_archetypes=max(5, state.heroes + 2),
+            scale=(scenario.scale if scenario else "") or "any",
+        )
+    casting = _castings[game_id] = Casting(archetypes)
+    if state.players == 0:
+        casting.theirs = set(range(1, state.heroes + 1))
+    return archetypes
+
+
+def choosing_heroes(game_id: str) -> bool:
+    """Whether the game's heroes are being chosen."""
+    return game_id in _castings
+
+
+def archetypes_left(game_id: str) -> list[GeneratedArchetype]:
+    """The archetypes no hero has been made from or chosen yet."""
+    casting = _castings.get(game_id)
+    if casting is None:
+        return []
+    taken = {c.archetype for c in _state(game_id).characters}
+    taken |= {choice.archetype.name for choice in casting.choices.values()}
+    return [a for a in casting.archetypes if a.name not in taken]
+
+
+def next_seat_to_choose(game_id: str) -> int | None:
+    """The next seat whose hero the person setting up the game chooses."""
+    casting = _castings.get(game_id)
+    if casting is None:
+        return None
+    return next(
+        (
+            seat
+            for seat in range(1, _state(game_id).heroes + 1)
+            if seat not in casting.heroes and seat not in casting.theirs
+        ),
+        None,
+    )
+
+
+def let_choose(game_id: str, seat: int) -> None:
+    """Leave ``seat`` to its player, the game's AI player or an agent."""
+    if _state(game_id).played_by_at(seat) == "person":
+        raise ValueError("A person's hero is chosen by the person")
+    _castings[game_id].theirs.add(seat)
+
+
+def choose_for(game_id: str, seat: int) -> None:
+    """The person takes back a seat whose player hasn't chosen, or whose hero
+    couldn't be written."""
+    casting = _castings[game_id]
+    task = casting.making.get(seat)
+    if seat in casting.heroes or (task is not None and not task.done()):
+        raise ValueError("That hero is already being written")
+    casting.theirs.discard(seat)
+    casting.choices.pop(seat, None)
+    casting.making.pop(seat, None)
+
+
+def cast_hero(game_id: str, seat: int, hero: Character) -> None:
+    """``hero`` is ``seat``'s, played by whoever plays that seat. Once every
+    seat has its hero, the party stands in seat order."""
+    state = _state(game_id)
+    hero.played_by = state.played_by_at(seat)
+    game.add_character_to_game(game_id, hero)
+    casting = _castings.get(game_id)
+    if casting is None:
+        return
+    casting.heroes[seat] = hero.name
+    if len(casting.heroes) == state.heroes:
+        seat_of = {name: s for s, name in casting.heroes.items()}
+        state.characters.sort(key=lambda c: seat_of.get(c.name, 0))
+        persistence.save_game(state)
+        del _castings[game_id]
+
+
+def open_choosing(game_id: str) -> None:
+    """The person is done: the seats left to their players are chosen now, the
+    AI player's at once, the agents' when they come."""
+    casting = _castings.get(game_id)
+    if casting is None:
+        return
+    casting.open = True
+    state = _state(game_id)
+    for seat in sorted(casting.theirs):
+        if state.played_by_at(seat) == "ai" and seat not in casting.making:
+            _make_hero(game_id, seat)
+
+
+def choose_hero(
+    game_id: str,
+    holder: str,
+    archetype: str,
+    gender: str,
+    age: str,
+    name: str | None = None,
+) -> str:
+    """An agent (``holder``) chooses the hero of a free agent's seat from the
+    archetypes left; the game master writes it, and the agent sits in its seat.
+    Returns the archetype's name. Raises ValueError for a choice that doesn't fit."""
+    casting = _castings.get(game_id)
+    state = _state(game_id)
+    if casting is None:
+        raise ValueError("This table's heroes aren't being chosen")
+    if not casting.open:
+        raise ValueError("The host is still choosing heroes; look again soon")
+    seat = next(
+        (
+            s
+            for s in sorted(casting.theirs)
+            if state.played_by_at(s) == "agent" and s not in casting.choices
+        ),
+        None,
+    )
+    if seat is None:
+        raise ValueError("No agent's hero is left to choose at this table")
+    left = archetypes_left(game_id)
+    picked = next((a for a in left if npc_names_match(a.name, archetype)), None)
+    if picked is None:
+        raise ValueError(
+            f"No archetype {archetype!r} is left; choose one of: "
+            + "; ".join(a.name for a in left)
+        )
+    if gender not in GENDERS:
+        raise ValueError(f"gender is one of: {', '.join(GENDERS)}")
+    ages = prompts.hero_age_options()
+    if age not in ages:
+        raise ValueError(f"age is one of: {', '.join(ages)}")
+    name = (name or "").strip() or None
+    casting.choices[seat] = Choice(picked, gender, cast(HeroAge, age), name, holder)
+    _make_hero(game_id, seat)
+    return picked.name
+
+
+def heroes_to_choose(game_id: str) -> int:
+    """How many agents' heroes wait for an agent to choose them now."""
+    casting = _castings.get(game_id)
+    if casting is None or not casting.open:
+        return 0
+    state = _state(game_id)
+    return sum(
+        1
+        for s in casting.theirs
+        if state.played_by_at(s) == "agent" and s not in casting.choices
+    )
+
+
+def retry_hero(game_id: str, seat: int) -> None:
+    """Try again a hero that couldn't be chosen or written."""
+    casting = _castings.get(game_id)
+    task = casting.making.get(seat) if casting else None
+    if task is not None and task.done() and task.exception() is not None:
+        _make_hero(game_id, seat)
+
+
+def seats_left_to_players(game_id: str) -> list[SeatStatus]:
+    """The seats their players choose, in seat order, and where each stands."""
+    casting = _castings.get(game_id)
+    if casting is None:
+        return []
+    state = _state(game_id)
+    statuses = []
+    for seat in sorted(casting.theirs):
+        by = state.played_by_at(seat)
+        choice = casting.choices.get(seat)
+        holder = choice.holder if choice else None
+        task = casting.making.get(seat)
+        error = task.exception() if task is not None and task.done() else None
+        if seat in casting.heroes:
+            status = SeatStatus(seat, by, "done", casting.heroes[seat])
+        elif error is not None:
+            hint = failure_hint(error) or "Something went wrong."
+            status = SeatStatus(seat, by, "failed", hint, holder)
+        elif task is not None:  # without a choice yet, the AI player decides
+            status = SeatStatus(
+                seat, by, "writing", choice.archetype.name if choice else "", holder
+            )
+        else:
+            status = SeatStatus(seat, by, "waiting", "")
+        statuses.append(status)
+    return statuses
+
+
+def _make_hero(game_id: str, seat: int) -> None:
+    casting = _castings[game_id]
+    casting.making[seat] = asyncio.create_task(_write_chosen_hero(game_id, seat))
+
+
+async def _write_chosen_hero(game_id: str, seat: int) -> None:
+    casting = _castings[game_id]
+    choice = casting.choices.get(seat)
+    if choice is None:  # the AI player chooses, one seat at a time
+        async with casting.ai_choosing:
+            choice = await _ai_choice(game_id, casting)
+            casting.choices[seat] = choice
+    hero = await write_hero(
+        game_id, seat, choice.archetype, choice.gender, choice.age, choice.name
+    )
+    if choice.holder is not None:
+        _seats[(game_id, hero.name)] = (choice.holder, time.monotonic())
+    cast_hero(game_id, seat, hero)
+
+
+async def _ai_choice(game_id: str, casting: Casting) -> Choice:
+    """The AI player's choice from what is left; again if an agent took it
+    while it decided."""
+    tries = 0
+    while True:
+        left = archetypes_left(game_id) or casting.archetypes
+        with game_log.for_game(game_id):
+            archetype, picked = await game.ai_choose_hero(game_id, left)
+        tries += 1
+        if archetype in archetypes_left(game_id) or tries == AI_CHOICE_TRIES:
+            return Choice(archetype, picked.gender, picked.age)
+
+
+def _state(game_id: str) -> Game:
+    state = game.get_game_state(game_id)
+    if state is None:
+        raise ValueError(f"No game with id {game_id}")
+    return state
 
 
 # --- Scenes / Adventure Loop ------------------------------------------------------
@@ -717,7 +974,18 @@ def party_view(game_id: str) -> tuple[str, list[str]] | None:
     if state is None or not state.scenes:
         return None
     story_map = party_map_text(state.world_graph, state.scenes[-1].id)
-    return story_map, [players.character_sheet(c) for c in state.characters]
+    return story_map, character_sheets(game_id)
+
+
+def character_sheets(game_id: str) -> list[str]:
+    """The party's character sheets, as every player may read them."""
+    state = game.get_game_state(game_id)
+    return [players.character_sheet(c) for c in (state.characters if state else [])]
+
+
+def public_setting(game_id: str) -> str:
+    """The scenario's setting, which every player may read; never the plot."""
+    return game.public_setting(game_id)
 
 
 def format_table_talk(entries: list[TableTalk]) -> str:

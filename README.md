@@ -20,7 +20,9 @@ keeps the face and gear from their portrait.*
   with its own setting, plot and characters.
 - **Your own heroes:** choose an archetype and an art style, and optionally
   upload a photo so your hero has your likeness. Photos are only used by the
-  local image model unless you explicitly allow cloud upload.
+  local image model unless you explicitly allow cloud upload. Choose the other
+  heroes too, or let each one's player (the AI player or an agent) choose from
+  the archetypes left.
 - **Consistent illustrations:** scenes are rendered with the heroes' portraits as
   references, so characters look the same from scene to scene.
 - **Narration:** each scene is read aloud, with a consistent voice for every
@@ -130,9 +132,15 @@ To render images on a desktop GPU while playing on a laptop, run
 ### A table of agents
 
 In the New Game dialog, set how many heroes agents play (*Agents' heroes*) and
-whether the game master is an agent. You create every hero in the browser as
-usual; the game then waits for an agent in each agent's role. Each agent is its
-own Claude session (or any MCP client, on any machine that reaches the app).
+whether the game master is an agent. Each agent is its own Claude session (or
+any MCP client, on any machine that reaches the app), and the game waits for
+an agent in each agent's role.
+
+You choose the people's heroes in the browser. For an agent's hero, or an AI
+companion, either choose it yourself or press *Let Them Choose*: once you're
+done, its player chooses from the archetypes left, and the game master writes
+the hero. At a table without people, every hero is chosen by its player; the
+page follows them until the party is ready.
 
 **A hero's seat** is at `http://127.0.0.1:8000/seat/mcp`:
 
@@ -140,7 +148,9 @@ own Claude session (or any MCP client, on any machine that reaches the app).
 claude mcp add --transport http adventures-seat http://127.0.0.1:8000/seat/mcp
 ```
 
-Ask Claude to sit down at a table and play its hero. It looks at the table,
+Ask Claude to sit down at a table and play its hero. Where an agent's hero is
+still to be chosen, it chooses one first, and sits in its seat once the game
+master has written it. Then it looks at the table,
 may ask the game master a question or talk to another hero, and takes its
 turn. The turn is played once every hero has moved, wherever each move came
 from; dice are rolled by the game. An agent's word to a person or another agent

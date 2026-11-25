@@ -29,6 +29,7 @@ from .models import (
     Character,
     Game,
     GameMasterBy,
+    GeneratedArchetype,
     PromptType,
     ScenarioTemplate,
     Scene,
@@ -473,6 +474,21 @@ async def ai_move(
     )
 
 
+def public_setting(game_id: str) -> str:
+    """The scenario's setting, which every player may read; never the plot."""
+    scenario = get_scenario_from_game(game_id)
+    return setting_only(scenario.dm_notes) if scenario else ""
+
+
+async def ai_choose_hero(
+    game_id: str, archetypes: list[GeneratedArchetype]
+) -> tuple[GeneratedArchetype, players.HeroChoice]:
+    """The hero the game's AI player chooses to play, from ``archetypes``."""
+    game = get_game_state(game_id)
+    party = game.characters if game else []
+    return await players.choose_hero(public_setting(game_id), party, archetypes)
+
+
 async def ask_game_master(game_id: str, hero_name: str, question: str) -> str:
     """A hero's question to the game master, answered from what the hero could
     know, recorded as canon. Raises ValueError when the hero has none left."""
@@ -502,13 +518,12 @@ async def talk(
 
 
 def _seat(game: Game, hero: Character) -> players.Seat:
-    scenario = get_scenario_from_game(game.id)
     return players.Seat(
         hero=hero,
         party=game.characters,
         scenes=game.scenes,
         actions=game.player_actions,
-        setting=setting_only(scenario.dm_notes) if scenario else "",
+        setting=public_setting(game.id),
         story_map=party_map_text(game.world_graph, game.scenes[-1].id),
     )
 
