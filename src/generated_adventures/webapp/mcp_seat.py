@@ -22,6 +22,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.types import ToolAnnotations
 
 from generated_adventures.core.models import Game
+from generated_adventures.mcp_refusals import refusals
 from generated_adventures.webapp.services import game_flow
 
 DIE_SIDES = {"d6": 6, "d10": 10}
@@ -44,6 +45,7 @@ ACTS = ToolAnnotations(read_only_hint=False, open_world_hint=False)
 
 
 @seat.tool(annotations=LOOKS)
+@refusals
 async def list_tables() -> str:
     """Games under way: id, scenario, scene and party. AI companions play their
     own heroes; you play the others."""
@@ -65,6 +67,7 @@ async def list_tables() -> str:
 
 
 @seat.tool(annotations=LOOKS)
+@refusals
 async def look(game_id: str) -> str:
     """The table as your heroes see it: the scene, what the game master asks and
     of whom, what was said at the table, questions waiting for your answer, your
@@ -126,6 +129,7 @@ async def look(game_id: str) -> str:
 
 
 @seat.tool(annotations=ACTS)
+@refusals
 async def ask_game_master(game_id: str, hero: str, question: str) -> str:
     """Ask the game master about something your hero could see, hear or know
     right now, before you act. Uses one of the hero's scarce questions; the
@@ -135,6 +139,7 @@ async def ask_game_master(game_id: str, hero: str, question: str) -> str:
 
 
 @seat.tool(annotations=ACTS)
+@refusals
 async def talk_to_companion(
     game_id: str, hero: str, companion: str, message: str
 ) -> str:
@@ -145,6 +150,7 @@ async def talk_to_companion(
 
 
 @seat.tool(annotations=ACTS)
+@refusals
 async def answer_companion(game_id: str, question: int, answer: str) -> str:
     """Answer what an AI companion asked your hero: `question` is its number in
     look's "Waiting for your answer"."""
@@ -159,6 +165,7 @@ async def answer_companion(game_id: str, question: int, answer: str) -> str:
 
 
 @seat.tool(annotations=ACTS)
+@refusals
 async def take_turn(
     game_id: str,
     scene: int,

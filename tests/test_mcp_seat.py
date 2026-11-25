@@ -4,6 +4,7 @@ a player would. The `table` and `scripted` fixtures are in tests/conftest.py."""
 import asyncio
 
 import pytest
+from mcp.server.mcpserver.exceptions import ToolError
 
 from generated_adventures.core.generation import scenes
 from generated_adventures.core.models import PromptType
@@ -87,7 +88,7 @@ async def test_a_party_choice_must_be_one_of_the_options(table, scripted, next_s
         type="party_choice", prompt_text="What now?", options=options
     )
 
-    with pytest.raises(ValueError, match="Choose one of"):
+    with pytest.raises(ToolError, match="Choose one of"):
         await mcp_seat.take_turn(table.id, 6, choice="Burn the docks")
     await mcp_seat.take_turn(table.id, 6, choice="search maren's hut")
 
@@ -96,13 +97,13 @@ async def test_a_party_choice_must_be_one_of_the_options(table, scripted, next_s
 
 async def test_a_turn_already_played_is_refused(table, scripted, next_scene):
     scripted([])
-    with pytest.raises(ValueError, match="story is at scene 6, not 5"):
+    with pytest.raises(ToolError, match="story is at scene 6, not 5"):
         await mcp_seat.take_turn(table.id, 5, moves={"Mira": "Hello."})
 
 
 async def test_the_seat_never_speaks_for_an_ai_companion(table, scripted):
     scripted([])
-    with pytest.raises(ValueError, match="AI companion and acts for itself"):
+    with pytest.raises(ToolError, match="AI companion and acts for itself"):
         await mcp_seat.ask_game_master(table.id, "Bran Holt", "Is Quell guilty?")
 
 
@@ -134,3 +135,13 @@ async def test_every_seat_tool_is_listed():
         "take_turn",
     }
     assert tools["look"].annotations and tools["look"].annotations.read_only_hint
+
+
+async def test_a_refusal_reaches_the_client_in_full(table, scripted):
+    """mcp hides an unexpected error's message; a refusal must say what to fix."""
+    scripted([])
+    with pytest.raises(ToolError, match="AI companion and acts for itself"):
+        await mcp_seat.seat.call_tool(
+            "ask_game_master",
+            {"game_id": table.id, "hero": "Bran Holt", "question": "Who did it?"},
+        )

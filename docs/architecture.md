@@ -240,6 +240,7 @@ All code lives in `src/generated_adventures/`.
 | `image_server.py` | Optional local image server that keeps the image model loaded, on this machine or another one on your network. |
 | `webapp/mcp_seat.py` | A seat at the table: MCP over HTTP at `/seat/mcp`, inside the web app so it shares live games with the browser. An MCP client plays the people's heroes with what a player sees (scene, table talk, story map, sheets); it has no tool for the plot. Turns go through `game_flow`, which plays each scene's turn only once. |
 | `mcp_desk.py` | The GM's desk: a read-only MCP server (stdio, registered in `.mcp.json`) that lets an AI assistant debug games and eval runs: a scene's full record, the story graph at any scene, the model calls of a turn, eval results. Text only, never pictures. |
+| `mcp_refusals.py` | Lets an agent read why an MCP tool refused (an unknown game, a turn already played): mcp hides the message of any other exception. |
 
 ## Rules
 

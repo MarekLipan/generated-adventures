@@ -33,6 +33,7 @@ from .core.knowledge.turns import find
 from .core.knowledge.view import turn_log_lines
 from .core.models import Game, Scene
 from .core.prompts import format_table_talk
+from .mcp_refusals import refusals
 
 Where = Literal["games", "eval"]
 
@@ -74,6 +75,7 @@ READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 
 
 @desk.tool(annotations=READ_ONLY)
+@refusals
 def list_games(where: Where = "games", limit: int = 20) -> str:
     """The most recently saved games: id, scenario, scenes and party.
 
@@ -98,6 +100,7 @@ def list_games(where: Where = "games", limit: int = 20) -> str:
 
 
 @desk.tool(annotations=READ_ONLY)
+@refusals
 def scene_report(game_id: str, scene: int, where: Where = "games") -> str:
     """Everything recorded about one scene and the turn that produced it: the
     action that led to it and what was said at the table first, the action
@@ -156,6 +159,7 @@ def scene_report(game_id: str, scene: int, where: Where = "games") -> str:
 
 
 @desk.tool(annotations=READ_ONLY)
+@refusals
 def graph_at(
     game_id: str, scene: int, name: str | None = None, where: Where = "games"
 ) -> str:
@@ -195,6 +199,7 @@ def graph_at(
 
 
 @desk.tool(annotations=READ_ONLY)
+@refusals
 def model_calls(
     game_id: str,
     scene: int | None = None,
@@ -231,6 +236,7 @@ def model_calls(
 
 
 @desk.tool(annotations=READ_ONLY)
+@refusals
 def eval_runs(limit: int = 20) -> str:
     """The most recent eval runs: arm, code version, probes, turns played and
     graded."""
@@ -251,6 +257,7 @@ def eval_runs(limit: int = 20) -> str:
 
 
 @desk.tool(annotations=READ_ONLY)
+@refusals
 def eval_report(runs: list[str]) -> str:
     """The eval report for these runs (folder names from eval_runs): failed turns,
     time and prompt size per turn, game master rolls, and how often each rubric
@@ -270,6 +277,7 @@ def eval_report(runs: list[str]) -> str:
 
 
 @desk.tool(annotations=READ_ONLY)
+@refusals
 def eval_turns(
     run: str, probe: str | None = None, failed: str | None = None, limit: int = 10
 ) -> str:

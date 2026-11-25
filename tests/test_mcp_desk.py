@@ -4,6 +4,7 @@ import json
 
 import pytest
 from eval_fixture import build_fixture
+from mcp.server.mcpserver.exceptions import ToolError
 
 from generated_adventures import mcp_desk
 from generated_adventures.core.models import GAME_MASTER, TableTalk
@@ -90,7 +91,7 @@ def test_eval_turns_show_why_a_turn_failed(tmp_path, monkeypatch):
 
 
 def test_the_desk_refuses_paths_outside_its_data(desk_data):
-    with pytest.raises(ValueError, match="Not a valid id"):
+    with pytest.raises(ToolError, match="Not a valid id"):
         mcp_desk.scene_report("../secrets", 1)
 
 

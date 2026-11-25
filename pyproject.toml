@@ -1,6 +1,6 @@
 [project]
 name = "generated-adventures"
-version = "0.11.0"
+version = "0.11.1"
 description = "A tabletop-style adventure game where an LLM runs the story, local diffusion models paint the scenes, and a local voice narrates."
 readme = "README.md"
 license = "Apache-2.0"
