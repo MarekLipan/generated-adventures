@@ -1,6 +1,7 @@
 """Command-line entry point: `adventures` starts the game's web UI."""
 
 import argparse
+import os
 import pathlib
 
 
@@ -20,6 +21,9 @@ def main() -> None:
     args = parser.parse_args()
 
     import uvicorn  # deferred so `--help` doesn't pay for the import
+
+    # The MCP endpoints check request hosts against the host they serve on.
+    os.environ["ADVENTURES_HOST"] = args.host
 
     package_dir = pathlib.Path(__file__).resolve().parents[1]
     uvicorn.run(

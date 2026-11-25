@@ -109,7 +109,8 @@ screens, both with a scene slider:
   portraits and scene pictures (`webapp/components/story_map.py`). It hides
   hidden notes, memberships, attitudes, off-screen deaths and anything
   undiscovered, and lays out only what it shows, so the map never gives the plot
-  away. AI companions read the same party view as text (`party_map_text`).
+  away. AI companions and agents in heroes' seats read the same party view as
+  text (`party_map_text`).
 
 ## Modules
 

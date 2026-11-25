@@ -70,7 +70,13 @@ def create_new_game(
 
 
 def load_game(game_id: str) -> Game | None:
-    """Load a game from disk into memory. Returns the Game if found, None otherwise."""
+    """The game in memory, or else loaded from disk; None if there is none.
+
+    A game already open is never read again from its save: agents, other pages
+    and a turn being played all hold the one in memory, which is the newest.
+    """
+    if game_id in games:
+        return games[game_id]
     game = persistence.load_game(game_id)
     if game:
         _open(game)
@@ -422,12 +428,13 @@ QUESTIONS_CAP = 3
 # Words an AI companion may say to the party in one move.
 TALKS_PER_MOVE = 2
 
-# Asks a person for a hero's answer: (speaker, hero spoken to, message) -> reply.
-AskPerson = Callable[[str, str, str], Awaitable[str]]
+# Asks whoever plays a hero outside the game (a person, or an agent at the
+# hero's seat) for its answer: (speaker, hero spoken to, message) -> reply.
+AskPlayer = Callable[[str, str, str], Awaitable[str]]
 
 
 def ai_hero(game: Game, name: str) -> Character | None:
-    """The AI-played hero a prompt's target name refers to, if any."""
+    """The hero the game's AI player plays that a name refers to, if any."""
     hero = find_hero(game, name)
     return hero if hero and hero.played_by == "ai" else None
 
@@ -437,14 +444,14 @@ def find_hero(game: Game, name: str) -> Character | None:
 
 
 async def ai_move(
-    game_id: str, hero_name: str, ask_person: AskPerson | None = None
+    game_id: str, hero_name: str, ask_player: AskPlayer | None = None
 ) -> str | None:
     """An AI companion's answer to the current prompt, as a player would enter it.
 
     The agent gets only what the players have, never the plot. Before answering it
     may ask the game master (from its bank) or talk to another hero: an AI
-    companion answers at once, a person through ``ask_person``. Without
-    ``ask_person`` it can only talk to AI companions.
+    companion answers at once, anyone else through ``ask_player``. Without
+    ``ask_player`` it can only talk to AI companions.
     """
     game = get_game_state(game_id)
     scene = get_current_scene(game_id)
@@ -454,12 +461,12 @@ async def ai_move(
     others = [
         c.name
         for c in game.characters
-        if c is not hero and (c.played_by == "ai" or ask_person is not None)
+        if c is not hero and (c.played_by == "ai" or ask_player is not None)
     ]
     return await players.decide_move(
         _seat(game, hero),
         scene.prompt or PromptType(type="action", prompt_text="What now?"),
-        tools=_companion_tools(game, hero, others, ask_person),
+        tools=_companion_tools(game, hero, others, ask_player),
         tools_note=build_player_tools_note(
             hero.name, hero.gm_questions, QUESTIONS_REFILL_EVERY, QUESTIONS_CAP, others
         ),
@@ -476,15 +483,22 @@ async def ask_game_master(game_id: str, hero_name: str, question: str) -> str:
     return await _ask_game_master(game, hero, question)
 
 
-async def talk_to_companion(
-    game_id: str, speaker: str, companion: str, message: str
+async def talk(
+    game_id: str,
+    speaker: str,
+    listener: str,
+    message: str,
+    ask_player: AskPlayer | None = None,
 ) -> str:
-    """A person's hero speaks to an AI companion, which answers once."""
+    """One hero speaks to another, who answers once: an AI companion at once,
+    anyone else through ``ask_player``."""
     game = get_game_state(game_id)
-    hero = ai_hero(game, companion) if game else None
+    hero = find_hero(game, listener) if game else None
     if game is None or hero is None:
-        raise ValueError(f"No AI companion called {companion!r}")
-    return await _talk(game, speaker, hero, message, ask_person=None)
+        raise ValueError(f"No hero called {listener!r}")
+    if names_match(hero.name, speaker):
+        raise ValueError("A hero can't talk to themselves")
+    return await _talk(game, speaker, hero, message, ask_player)
 
 
 def _seat(game: Game, hero: Character) -> players.Seat:
@@ -500,7 +514,7 @@ def _seat(game: Game, hero: Character) -> players.Seat:
 
 
 def _companion_tools(
-    game: Game, hero: Character, others: list[str], ask_person: AskPerson | None
+    game: Game, hero: Character, others: list[str], ask_player: AskPlayer | None
 ) -> list[Tool]:
     """The tools an AI companion may use before its move. Code keeps the limits:
     a tool disappears once its budget is spent."""
@@ -517,7 +531,7 @@ def _companion_tools(
         if listener is None or listener.name not in others:
             raise ModelRetry(f"You can talk to: {', '.join(others)}.")
         talks[0] += 1
-        return await _talk(game, hero.name, listener, message, ask_person)
+        return await _talk(game, hero.name, listener, message, ask_player)
 
     async def has_questions(ctx: RunContext, tool: ToolDefinition):
         return tool if hero.gm_questions > 0 else None
@@ -556,17 +570,18 @@ async def _talk(
     speaker: str,
     listener: Character,
     message: str,
-    ask_person: AskPerson | None,
+    ask_player: AskPlayer | None,
 ) -> str:
     """One word to a hero and its answer: an AI companion's at once, a person's
-    when they give it."""
+    or an agent's when they give it."""
+    if listener.played_by != "ai" and ask_player is None:
+        raise ValueError(f"No way to ask {listener.name}'s player")
     entry = _record(game, TableTalk(speaker=speaker, to=listener.name, message=message))
     if listener.played_by == "ai":
         answer = await players.reply(_seat(game, listener), speaker, message)
-    elif ask_person is not None:
-        answer = await ask_person(speaker, listener.name, message)
     else:
-        raise ValueError(f"No way to ask {listener.name}'s player")
+        assert ask_player is not None
+        answer = await ask_player(speaker, listener.name, message)
     entry.reply = answer
     persistence.save_game(game)
     return answer

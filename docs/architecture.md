@@ -11,7 +11,7 @@ flowchart TD
     Browser["Browser"] --> UI
 
     subgraph web["webapp: NiceGUI UI"]
-        UI["components/<br/>scenario picker, hero creation,<br/>adventure, table talk, recap, story map;<br/>mcp_seat: MCP clients at the table"]
+        UI["components/<br/>scenario picker, hero creation,<br/>adventure, table talk, recap, story map;<br/>mcp_seat: agents in heroes' seats"]
         GMServer["mcp_gm<br/>an agent as game master"]
         Flow["services/game_flow<br/>the UI's entry point into the engine"]
         UI --> Flow
@@ -226,7 +226,7 @@ All code lives in `src/generated_adventures/`.
 | Module | Responsibility |
 |---|---|
 | `webapp/components/` | One module per screen or widget. Reads models; calls `game_flow` for everything else. |
-| `webapp/services/game_flow.py` | Thin async wrappers the UI calls: create and load games, generate scenarios and heroes, advance the story, recaps. |
+| `webapp/services/game_flow.py` | What the UI and the MCP servers call: create and load games, generate scenarios and heroes, recaps, and the turn. A turn collects every hero's move from wherever the hero is played (a person in the browser, an agent's seat, the game's AI player) and is played once the last one is in, as a task of the game's that every page and agent follows. Also table talk and agents' seats. |
 | `webapp/main.py`, `webapp/cli.py` | App wiring (routes, static files, model warm-up) and the `adventures` command. |
 | `core/game.py` | Game state in memory: turns, the party, saving after each change. |
 | `core/generation/` | The LLM-driven steps: `scenarios`, `characters`, `scenes`, `actions` (reading what a player's action takes for granted), `players` (the AI companions' agent, with its tools for asking the game master and talking to the party), `gm` (the game master's answers to questions between scenes), `recap`. |
@@ -244,7 +244,7 @@ All code lives in `src/generated_adventures/`.
 | `core/tts_backends.py`, `core/voice_casting.py` | Kokoro and Gemini narration; a consistent voice per character. |
 | `core/persistence.py`, `core/models.py`, `core/config.py` | JSON saves, the pydantic data models, and settings from `.env`. |
 | `image_server.py` | Optional local image server that keeps the image model loaded, on this machine or another one on your network. |
-| `webapp/mcp_seat.py` | A seat at the table: MCP over HTTP at `/seat/mcp`, inside the web app so it shares live games with the browser. An MCP client plays the people's heroes with what a player sees (scene, table talk, story map, sheets); it has no tool for the plot. Turns go through `game_flow`, which plays each scene's turn only once. |
+| `webapp/mcp_seat.py` | Heroes' seats: MCP over HTTP at `/seat/mcp`, inside the web app so it shares live games with the browser. An agent sits in the seat of a hero an agent plays (one agent per seat, by MCP session) and plays it with what a player sees (scene, table talk, story map, sheets); it has no tool for the plot. Its moves go into the game's turn. |
 | `webapp/mcp_gm.py` | The game master's chair over MCP: HTTP at `/gm/mcp`, inside the web app because the jobs wait in the engine's memory. Four tools: `next_job`, `use_tool`, `answer`, `leave_chair`. It shows the plot, so it is a different server from the seat. |
 | `mcp_desk.py` | The GM's desk: a read-only MCP server (stdio, registered in `.mcp.json`) that lets an AI assistant debug games and eval runs: a scene's full record, the story graph at any scene, the model calls of a turn, eval results. Text only, never pictures. |
 | `mcp_refusals.py` | Lets an agent read why an MCP tool refused (an unknown game, a turn already played): mcp hides the message of any other exception. |

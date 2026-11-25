@@ -9,7 +9,10 @@ Purpose:
 from __future__ import annotations
 
 import asyncio
+import logging
 import pathlib
+import time
+from dataclasses import dataclass, field
 
 from generated_adventures.core import (
     chair,
@@ -34,12 +37,15 @@ from generated_adventures.core.models import (
     GameMasterBy,
     GeneratedArchetype,
     HeroAge,
+    PlayedBy,
     RecapResponse,
     ScenarioTemplate,
     Scene,
     TableTalk,
 )
-from generated_adventures.core.names import npc_names_match
+from generated_adventures.core.names import names_match, npc_names_match
+
+logger = logging.getLogger(__name__)
 
 # Where uploaded player photos are stored (served at /static/photos/...).
 
@@ -231,28 +237,12 @@ def get_current_scene(game_id: str) -> Scene | None:
 
 
 class TurnTaken(Exception):
-    """The scene a turn answered is no longer the current one: someone else (a
-    second tab, or a player at the MCP seat) already played it."""
+    """The scene a move answered is no longer the current one, or its turn is
+    already being played."""
 
 
-# One turn at a time per game, from the browser or the MCP seat.
+# One turn at a time per game.
 _turn_locks: dict[str, asyncio.Lock] = {}
-
-
-async def advance_scene(
-    game_id: str, player_action: str, answering: int
-) -> Scene | None:
-    """Play the party's action as the answer to scene ``answering``; raises
-    TurnTaken when that scene has already been answered."""
-    async with _turn_locks.setdefault(game_id, asyncio.Lock()):
-        current = game.get_current_scene(game_id)
-        if current is None or current.id != answering:
-            raise TurnTaken(
-                f"Scene {answering} was already answered; the story is at scene "
-                f"{current.id if current else 0}."
-            )
-        with game_log.for_game(game_id):
-            return await game.advance_scene(game_id, player_action)
 
 
 def prompt_targets(game_id: str) -> list[str]:
@@ -279,64 +269,250 @@ def party_action(prompt_type: str, targets: list[str], moves: dict[str, str]) ->
     return f'"{move}"' if prompt_type == "dialogue" and move else move
 
 
+def played_by(game_id: str, hero: str) -> PlayedBy | None:
+    """Who plays a hero: a person, the game's AI player or an agent."""
+    state = game.get_game_state(game_id)
+    found = game.find_hero(state, hero) if state else None
+    return found.played_by if found else None
+
+
 def ai_heroes(game_id: str, targets: list[str]) -> list[str]:
-    """The prompt's targets that are AI companions."""
+    """The prompt's targets that the game's AI player plays."""
     state = game.get_game_state(game_id)
     return [t for t in targets if state and game.ai_hero(state, t)]
 
 
-# An AI companion's move belongs to the game, not to a browser tab: a reloaded
-# page or a second tab waits for the same move instead of starting another, and
-# a question for a person waits here until any open page answers it.
+# --- The turn: every hero's move, from wherever the hero is played ---------------
+#
+# A turn waits for a move from every hero the prompt is for: a person's from the
+# browser, an agent's from its seat (mcp_seat), an AI companion's from the game's
+# AI player, which starts once someone is at the table. A party choice needs one
+# answer. The last move in plays the turn, as a task that belongs to the game, so
+# every page and agent watching sees it end, and the moves stay for a retry if
+# writing the next scene fails. Nothing here waits for a browser tab.
+
+
+@dataclass
+class Turn:
+    scene: int
+    moves: dict[str, str] = field(default_factory=dict)
+    playing: asyncio.Task[Scene | None] | None = None
+
+
+_turns: dict[str, Turn] = {}
+
+
+def _turn(game_id: str) -> Turn | None:
+    scene = game.get_current_scene(game_id)
+    if scene is None:
+        return None
+    turn = _turns.get(game_id)
+    if turn is None or turn.scene != scene.id:
+        turn = _turns[game_id] = Turn(scene.id)
+    return turn
+
+
+def open_turn(game_id: str) -> None:
+    """Let the game's AI player start on the moves of the current prompt. Safe to
+    call again: a move under way is not started twice.
+
+    Whoever is at the table calls it: a page showing the scene, an agent looking
+    or moving. A party of AI companions alone so plays on while someone watches,
+    and pauses when nobody does, instead of spending the text model unseen."""
+    scene = game.get_current_scene(game_id)
+    state = game.get_game_state(game_id)
+    if scene is None or state is None or scene.game_status != "ongoing":
+        return
+    targets = prompt_targets(game_id)
+    if _kind(scene) == "party_choice":
+        # The people and agents choose; with neither in the party, an AI companion.
+        if any(c.played_by != "ai" for c in state.characters):
+            return
+        targets = targets[:1]
+    for name in ai_heroes(game_id, targets):
+        start_ai_move(game_id, name)
+
+
+def give_moves(game_id: str, scene_id: int, moves: dict[str, str]) -> None:
+    """Moves for some of the prompt's heroes, as the answer to scene
+    ``scene_id``. A party choice is one move, an option of the prompt. The last
+    move needed plays the turn. Raises TurnTaken when that scene is no longer
+    open, ValueError for a move that doesn't fit."""
+    turn = _turn(game_id)
+    scene = game.get_current_scene(game_id)
+    if turn is None or scene is None or turn.scene != scene_id:
+        raise TurnTaken(
+            f"Scene {scene_id} was already answered; the story is at scene "
+            f"{scene.id if scene else 0}."
+        )
+    if turn.playing is not None and not _failed(turn):
+        raise TurnTaken(f"Scene {scene_id}'s turn is already being played.")
+    targets = prompt_targets(game_id)
+    if _kind(scene) == "party_choice":
+        options = scene.prompt.options if scene.prompt else None
+        choice = next((m.strip() for m in moves.values() if m.strip()), "")
+        picked = next(
+            (o for o in options or [] if o.casefold() == choice.casefold()), None
+        )
+        if options and picked is None:
+            raise ValueError("Choose one of: " + "; ".join(options))
+        turn.moves = {targets[0]: picked or choice}
+    else:
+        for name, move in moves.items():
+            target = next((t for t in targets if names_match(t, name)), None)
+            if target is None:
+                raise ValueError(f"The prompt is for {', '.join(targets)}, not {name}")
+            if move.strip():
+                turn.moves[target] = move.strip()
+    if _kind(scene) == "party_choice" or all(t in turn.moves for t in targets):
+        _play(game_id, turn, _kind(scene), targets)
+    else:
+        open_turn(game_id)  # the AI companions may not have started yet
+
+
+def retry_turn(game_id: str) -> None:
+    """Play again a turn whose next scene failed, with the same moves."""
+    turn = _turn(game_id)
+    scene = game.get_current_scene(game_id)
+    if turn is not None and scene is not None and _failed(turn):
+        _play(game_id, turn, _kind(scene), prompt_targets(game_id))
+
+
+def missing_moves(game_id: str) -> list[str]:
+    """The prompt's heroes whose move the turn still waits for."""
+    turn = _turn(game_id)
+    scene = game.get_current_scene(game_id)
+    if turn is None or scene is None or turn.playing is not None:
+        return []
+    targets = prompt_targets(game_id)
+    if _kind(scene) == "party_choice":
+        return [] if turn.moves else targets[:1]
+    return [t for t in targets if t not in turn.moves]
+
+
+def given_move(game_id: str, hero: str) -> str | None:
+    """The move a hero has given in the current turn, if any."""
+    turn = _turn(game_id)
+    return turn.moves.get(hero) if turn else None
+
+
+def turn_playing(game_id: str) -> bool:
+    """Whether the next scene is being written right now."""
+    turn = _turn(game_id)
+    return bool(turn and turn.playing and not turn.playing.done())
+
+
+def turn_error(game_id: str) -> BaseException | None:
+    """Why writing the next scene failed, if it did; retry_turn tries again."""
+    turn = _turn(game_id)
+    if turn is None or turn.playing is None or not _failed(turn):
+        return None
+    return turn.playing.exception()
+
+
+async def next_scene(game_id: str, after: int, wait: float) -> Scene | None:
+    """Wait up to ``wait`` seconds for a scene after ``after``; the newest scene
+    then, or None if there is none yet."""
+    until = asyncio.get_running_loop().time() + wait
+    while True:
+        scene = game.get_current_scene(game_id)
+        if scene is not None and scene.id > after:
+            return scene
+        turn = _turn(game_id)
+        if asyncio.get_running_loop().time() >= until or (turn and _failed(turn)):
+            return None
+        await asyncio.sleep(POLL_SECONDS)
+
+
+def _kind(scene: Scene) -> str:
+    return scene.prompt.type if scene.prompt else "action"
+
+
+def _failed(turn: Turn) -> bool:
+    task = turn.playing
+    return bool(task and task.done() and task.exception() is not None)
+
+
+def _play(game_id: str, turn: Turn, kind: str, targets: list[str]) -> None:
+    action = party_action(kind, targets, turn.moves)
+
+    async def play() -> Scene | None:
+        async with _turn_locks.setdefault(game_id, asyncio.Lock()):
+            with game_log.for_game(game_id):
+                scene = await game.advance_scene(game_id, action)
+        _drop_old_questions(game_id)
+        return scene
+
+    turn.playing = asyncio.create_task(play())
+
+
+# How often waiting loops look again.
+POLL_SECONDS = 0.2
+
+
+# --- The game's AI player ---------------------------------------------------------
+#
+# An AI companion's move belongs to the game, not to a browser tab: a page or an
+# agent asking for it gets the one under way, and its move goes into the turn
+# when it's done.
 _moves: dict[tuple[str, int, str], asyncio.Task[str | None]] = {}
-_waiting: dict[tuple[str, int, int], asyncio.Future[str]] = {}
 
 
 async def ai_move(game_id: str, hero_name: str) -> str | None:
     """An AI companion's answer to the current prompt. It may first ask the game
-    master or talk to the party; a person answers through answer_person."""
+    master or talk to the party; a person or an agent answers through
+    answer_player."""
     task = start_ai_move(game_id, hero_name)
     return await asyncio.shield(task) if task else None
 
 
 def start_ai_move(game_id: str, hero_name: str) -> asyncio.Task[str | None] | None:
     """Start an AI companion's move without waiting for it, or find the one
-    already under way."""
+    already under way. A failed move is started again."""
     scene = game.get_current_scene(game_id)
     if scene is None:
         return None
     key = (game_id, scene.id, hero_name)
     task = _moves.get(key)
     if task is None or (task.done() and task.exception() is not None):
-        task = asyncio.create_task(_ai_move(game_id, hero_name))
+        task = asyncio.create_task(_ai_move(game_id, scene.id, hero_name))
         _moves[key] = task
     return task
 
 
-def ai_move_status(game_id: str, hero_name: str) -> str | None:
-    """The finished move of an AI companion on the current scene; None while it
-    is still deciding or hasn't started."""
+def ai_move_failed(game_id: str, hero_name: str) -> bool:
+    """Whether an AI companion's move on the current scene failed: its move is
+    then the people's to type in."""
     scene = game.get_current_scene(game_id)
     task = _moves.get((game_id, scene.id, hero_name)) if scene else None
-    if task is None or not task.done() or task.exception() is not None:
-        return None
-    return task.result()
+    return bool(
+        task and task.done() and (task.exception() is not None or not task.result())
+    )
 
 
-def waiting_questions(game_id: str) -> list[int]:
-    """Table talk entries on the current scene waiting for a person's answer."""
-    scene = game.get_current_scene(game_id)
-    if scene is None:
-        return []
-    return [
-        i
-        for i in range(len(scene.table_talk))
-        if waiting_for_person(game_id, scene.id, i)
-    ]
+async def _ai_move(game_id: str, scene_id: int, hero_name: str) -> str | None:
+    with game_log.for_game(game_id):
+        move = await game.ai_move(game_id, hero_name, _ask_player(game_id))
+    if move:
+        try:
+            give_moves(game_id, scene_id, {hero_name: move})
+        except (TurnTaken, ValueError) as e:
+            logger.info(f"{hero_name}'s move came too late: {e}")
+    return move
 
 
-async def _ai_move(game_id: str, hero_name: str) -> str | None:
-    async def ask_person(speaker: str, hero: str, message: str) -> str:
+# --- At the table -------------------------------------------------------------------
+#
+# A word to a person's or an agent's hero waits here until they answer: a person
+# on any open page, an agent at its seat. A person or an agent saying something
+# doesn't wait for the answer (two agents waiting on each other would never
+# answer); it shows at the table when it comes.
+_waiting: dict[tuple[str, int, int], asyncio.Future[str]] = {}
+_talks: set[asyncio.Task[str]] = set()
+
+
+def _ask_player(game_id: str) -> game.AskPlayer:
+    async def ask(speaker: str, hero: str, message: str) -> str:
         scene = game.get_current_scene(game_id)
         assert scene is not None
         key = (game_id, scene.id, len(scene.table_talk) - 1)
@@ -346,17 +522,37 @@ async def _ai_move(game_id: str, hero_name: str) -> str | None:
         finally:
             del _waiting[key]
 
-    with game_log.for_game(game_id):
-        return await game.ai_move(game_id, hero_name, ask_person)
+    return ask
 
 
-def waiting_for_person(game_id: str, scene_id: int, index: int) -> bool:
-    """Whether table talk entry ``index`` waits for a person's answer."""
+def _drop_old_questions(game_id: str) -> None:
+    """Words still waiting for an answer when the scene moved on stay unanswered."""
+    scene = game.get_current_scene(game_id)
+    for key, waiting in list(_waiting.items()):
+        if key[0] == game_id and scene is not None and key[1] != scene.id:
+            waiting.cancel()
+
+
+def waiting_questions(game_id: str) -> list[int]:
+    """Table talk entries on the current scene waiting for an answer from a
+    person or an agent."""
+    scene = game.get_current_scene(game_id)
+    if scene is None:
+        return []
+    return [
+        i
+        for i in range(len(scene.table_talk))
+        if waiting_for_player(game_id, scene.id, i)
+    ]
+
+
+def waiting_for_player(game_id: str, scene_id: int, index: int) -> bool:
+    """Whether table talk entry ``index`` waits for its hero's player to answer."""
     return (game_id, scene_id, index) in _waiting
 
 
-def answer_person(game_id: str, scene_id: int, index: int, answer: str) -> None:
-    """A person answers what an AI companion said to their hero."""
+def answer_player(game_id: str, scene_id: int, index: int, answer: str) -> None:
+    """The player of the hero spoken to answers table talk entry ``index``."""
     waiting = _waiting.get((game_id, scene_id, index))
     if waiting is not None and not waiting.done():
         waiting.set_result(answer.strip() or "(no answer)")
@@ -368,12 +564,75 @@ async def ask_game_master(game_id: str, hero_name: str, question: str) -> str:
         return await game.ask_game_master(game_id, hero_name, question)
 
 
-async def talk_to_companion(
-    game_id: str, speaker: str, companion: str, message: str
-) -> str:
-    """A person's hero speaks to an AI companion, which answers once."""
+async def say(game_id: str, speaker: str, to: str, message: str) -> str | None:
+    """A hero says something to another. An AI companion answers at once, and
+    the answer is returned; a person or an agent answers when they can (None)."""
     with game_log.for_game(game_id):
-        return await game.talk_to_companion(game_id, speaker, companion, message)
+        if played_by(game_id, to) == "ai":
+            return await game.talk(game_id, speaker, to, message)
+        task = asyncio.create_task(
+            game.talk(game_id, speaker, to, message, _ask_player(game_id))
+        )
+    _talks.add(task)
+    task.add_done_callback(_talks.discard)
+    await asyncio.sleep(0)  # let it record what was said
+    if task.done():
+        task.result()  # raise what went wrong, such as an unknown hero
+    return None
+
+
+# --- Agents' seats ------------------------------------------------------------------
+#
+# A hero played by an agent waits for one to sit in its seat (mcp_seat). One agent
+# holds a seat at a time; one that hasn't been back for SEAT_LEASE seconds has
+# left it, so another can sit down. The game master's chair is core/chair.py.
+SEAT_LEASE = 300  # seconds
+_seats: dict[tuple[str, str], tuple[str, float]] = {}
+
+
+def take_seat(game_id: str, hero: str, holder: str) -> str:
+    """``holder`` (an agent's MCP session) sits in an agent hero's seat; returns
+    the hero's name. Raises ValueError when the hero isn't an agent's, or another
+    agent holds the seat."""
+    state = game.get_game_state(game_id)
+    found = game.find_hero(state, hero) if state else None
+    if found is None:
+        raise ValueError(f"No hero called {hero!r}")
+    if found.played_by != "agent":
+        who = "a person" if found.played_by == "person" else "the game's AI player"
+        raise ValueError(f"{found.name} is played by {who}, not by an agent")
+    other = seat_holder(game_id, found.name)
+    if other not in (None, holder):
+        raise ValueError(f"Another agent sits in {found.name}'s seat")
+    _seats[(game_id, found.name)] = (holder, time.monotonic())
+    return found.name
+
+
+def leave_seat(game_id: str, hero: str, holder: str) -> None:
+    if seat_holder(game_id, hero) == holder:
+        del _seats[(game_id, hero)]
+
+
+def seat_holder(game_id: str, hero: str) -> str | None:
+    """Who sits in a hero's seat; None when it's free."""
+    held = _seats.get((game_id, hero))
+    if held is None or time.monotonic() - held[1] > SEAT_LEASE:
+        return None
+    return held[0]
+
+
+def seated_heroes(game_id: str, holder: str) -> list[str]:
+    """The heroes ``holder`` sits in, in party order; being asked counts as
+    being back, so it keeps the seats."""
+    state = game.get_game_state(game_id)
+    heroes = [
+        c.name
+        for c in (state.characters if state else [])
+        if seat_holder(game_id, c.name) == holder
+    ]
+    for name in heroes:
+        _seats[(game_id, name)] = (holder, time.monotonic())
+    return heroes
 
 
 # --- Story graph (debug viewer) and story map -----------------------------------------
@@ -381,7 +640,7 @@ async def talk_to_companion(
 
 def get_story_graph(game_id: str) -> tuple[WorldGraph, int] | None:
     """A game's knowledge graph and its scene count, loading the save if needed."""
-    game_state = game.get_game_state(game_id) or game.load_game(game_id)
+    game_state = game.load_game(game_id)
     if game_state is None:
         return None
     return game_state.world_graph, len(game_state.scenes)
@@ -389,7 +648,7 @@ def get_story_graph(game_id: str) -> tuple[WorldGraph, int] | None:
 
 def get_turn_log(game_id: str, scene_id: int) -> list[LogLine]:
     """What one scene did to a game's story graph, for the viewer's turn log."""
-    game_state = game.get_game_state(game_id) or game.load_game(game_id)
+    game_state = game.load_game(game_id)
     if game_state is None:
         return []
     scene = next((s for s in game_state.scenes if s.id == scene_id), None)
@@ -408,7 +667,7 @@ def get_story_map_portraits(game_id: str) -> dict[str, str]:
     """An image URL per graph node for the players' story map: NPC portraits and
     item pictures matched by name, and for each place the picture of the latest
     scene set there."""
-    game_state = game.get_game_state(game_id) or game.load_game(game_id)
+    game_state = game.load_game(game_id)
     if game_state is None:
         return {}
     scene_at: dict[str, str] = {}
@@ -447,13 +706,8 @@ def get_sample_story_graph() -> tuple[WorldGraph, int]:
 
 
 def load_game(game_id: str) -> Game | None:
-    """Load a saved game from disk into memory."""
+    """The game in memory, or loaded from its save if no one has it open."""
     return game.load_game(game_id)
-
-
-def open_game(game_id: str) -> Game | None:
-    """The game in memory, or loaded from disk if no one has it open."""
-    return game.get_game_state(game_id) or game.load_game(game_id)
 
 
 def party_view(game_id: str) -> tuple[str, list[str]] | None:
@@ -516,7 +770,7 @@ def agent_is_game_master(game_id: str | None) -> bool:
 # --- Failures ---------------------------------------------------------------------
 
 
-def failure_hint(error: Exception) -> str | None:
+def failure_hint(error: BaseException) -> str | None:
     """What a known text-model failure means for the players; None for anything else,
     which is a bug in the game."""
     if isinstance(error, llm.ModelUnavailableError):

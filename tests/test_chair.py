@@ -113,8 +113,9 @@ async def test_a_game_set_up_with_an_agent_game_master_uses_the_chair(
 
     restarted = chair.Chair("game master")  # the app started again
     monkeypatch.setattr(chair, "GAME_MASTER", restarted)
-    game.load_game(agent_run)
-    game.load_game(built_in)
+    for game_id in (agent_run, built_in):
+        game.games.pop(game_id)
+        game.load_game(game_id)
 
     assert restarted.runs(agent_run) and not restarted.runs(built_in)
     for game_id in (agent_run, built_in):

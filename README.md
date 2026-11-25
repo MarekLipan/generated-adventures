@@ -32,26 +32,26 @@ keeps the face and gear from their portrait.*
 - **A story that holds together:** each adventure keeps a knowledge graph of its
   world and hidden plot, so the dead stay dead, secrets come out only once the
   party finds the clues, and the quest can't be won early.
-- **AI companions:** add heroes played by AI players. Each one is an agent
-  that plays its hero in character from what the party has seen (the scenes,
-  the story map, the party's sheets), never the plot. Before it acts it may ask
-  the game master a question or talk a plan over with you or another companion.
+- **AI companions:** add heroes played by the game's own AI player. Each one
+  is an agent that plays its hero in character from what the party has seen (the
+  scenes, the story map, the party's sheets), never the plot. Before it acts it
+  may ask the game master a question or talk a plan over with another hero.
 - **At the table:** between scenes, ask the game master about what your hero
   can see ("Is the window big enough to climb through?"). Its answers become
   part of the story. Questions are scarce: two to start, one more every three
-  scenes, three at most, the same for people and AI companions.
+  scenes, three at most, the same for every hero, whoever plays it.
 - **Story map:** the places, people and clues your party has found, with their
   pictures, and a slider to replay the journey. It only shows what the party has
   seen for itself, so it never spoils the plot.
 - **Pick up later:** games save after every turn; a narrated recap catches you up
   when you come back. Character sheets export to PDF.
-- **A seat for Claude:** play a hero from Claude, or any MCP client, while the
-  game runs. It sees what a player sees and nothing more: there is no tool for
-  the plot.
-- **Claude as game master:** set up a game whose game master is an agent, and
-  Claude (or any MCP client) runs it from the game master's chair: it prepares
-  the adventure, writes every scene, rolls its dice and answers the players. The
-  game holds it to the same plot rules as the built-in game master.
+- **A table of agents:** when you set up a game, choose who plays each role:
+  each hero is played by a person, the game's AI player, or an agent, and the
+  game master is the built-in one or an agent. Agents (Claude sessions, or
+  anyone's MCP client) sit down over MCP, one per seat: a hero's seat sees what
+  a player sees and nothing more, and the game master's chair holds the game
+  master to the same plot rules as the built-in one. With only people and agents
+  at the table, the game makes no text-model calls at all.
 
 ## How it works
 
@@ -119,42 +119,50 @@ Gemini image generation requires billing to be enabled on your API key.
 uv run adventures
 ```
 
-and open http://127.0.0.1:8000. Use `--host 0.0.0.0` to open it from another
-device on your network, or `--reload` while developing.
+and open http://127.0.0.1:8000. Use `--host 0.0.0.0` to open it, and its seats
+for agents, from other devices on your network (anyone on it can then sit
+down), or `--reload` while developing.
 
 To render images on a desktop GPU while playing on a laptop, run
 `uv run adventures-image-server` on the desktop. See
 [docs/image-server.md](docs/image-server.md).
 
-**Play from Claude.** While the game runs, it serves an MCP "seat at the table"
-at `http://127.0.0.1:8000/seat/mcp`. Start a game in the browser, then connect
-Claude and ask it to play:
+### A table of agents
+
+In the New Game dialog, set how many heroes agents play (*Agents' heroes*) and
+whether the game master is an agent. You create every hero in the browser as
+usual; the game then waits for an agent in each agent's role. Each agent is its
+own Claude session (or any MCP client, on any machine that reaches the app).
+
+**A hero's seat** is at `http://127.0.0.1:8000/seat/mcp`:
 
 ```bash
 claude mcp add --transport http adventures-seat http://127.0.0.1:8000/seat/mcp
 ```
 
-For Claude Desktop, add a server that runs `npx mcp-remote
-http://127.0.0.1:8000/seat/mcp`. The seat plays the people's heroes: it looks at
-the table, may ask the game master a question or talk to an AI companion, and
-takes the turn. AI companions still play their own heroes, dice are rolled by
-the game, and a turn can only be played once, from the browser or the seat.
+Ask Claude to sit down at a table and play its hero. It looks at the table,
+may ask the game master a question or talk to another hero, and takes its
+turn. The turn is played once every hero has moved, wherever each move came
+from; dice are rolled by the game. An agent's word to a person or another agent
+doesn't wait for the answer: it shows at the table when it comes. One agent
+holds a seat at a time, and leaves it after five minutes away.
 
-**Claude as game master.** In the New Game dialog, choose *An agent* as the
-game master. Its chair is at `http://127.0.0.1:8000/gm/mcp`:
+**The game master's chair** is at `http://127.0.0.1:8000/gm/mcp`:
 
 ```bash
 claude mcp add --transport http adventures-gm http://127.0.0.1:8000/gm/mcp
 ```
 
-Then ask Claude to take the game master's chair and keep it. Every game
-master's job of that game waits there for it: the prompt the built-in game
-master would get, to answer with the same structured reply, which the game
-checks the same way, sending back a scene that breaks the plot rules. A job the
-agent leaves untouched for five minutes goes to the next agent that asks. AI
-companions never use the chair: they are players and must not know the plot.
-Use a different Claude session for the game master's chair and the seat at the
-table, so the players' side doesn't see the plot.
+Ask Claude to take the game master's chair and keep it. Every game master's job
+of the game waits there for it: the prompt the built-in game master would get,
+to answer with the same structured reply, which the game checks the same way,
+sending back a scene that breaks the plot rules. A job the agent leaves
+untouched for five minutes goes to the next agent that asks. Keep the game
+master and the heroes in different sessions, so the players' side doesn't see
+the plot.
+
+For Claude Desktop, add a server that runs `npx mcp-remote <url>`. A page left
+open on the game follows the agents as they play.
 
 ## Performance
 

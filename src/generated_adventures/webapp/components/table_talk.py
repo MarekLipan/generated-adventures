@@ -1,10 +1,10 @@
 """At the table: what is said between scenes, before the party acts.
 
 A person's hero can ask the game master about what they can see (from the hero's
-question bank) or speak to an AI companion. AI companions do the same on their
-own moves; when one speaks to a person's hero, the question waits here, with a
-box to answer it, on every open page. The game master's answers are canon: the
-next scene keeps to them.
+question bank) or speak to a hero an AI companion or an agent plays. They do the
+same from their side; when one speaks to a person's hero, the question waits
+here, with a box to answer it, on every open page. The game master's answers are
+canon: the next scene keeps to them.
 """
 
 import logging
@@ -21,15 +21,20 @@ REFRESH_SECONDS = 1.0
 
 
 def render_table_talk(game_id: str, scene: Scene, can_talk: bool) -> None:
-    """The panel for a scene; with ``can_talk`` (the current scene), also the form
-    to speak, and it follows what AI companions say as they say it."""
+    """The panel for a scene. On the current scene (``can_talk``) it follows what
+    is said as it is said, and has the form for people to speak; agents and AI
+    companions speak from their side."""
     if not scene.table_talk and not can_talk:
         return
+    game_state = game_flow.get_game_state(game_id)
+    people_here = bool(game_state) and any(
+        c.played_by == "person" for c in game_state.characters
+    )
     shown: list[tuple] = []
 
     def state() -> tuple:
         return tuple(
-            (e.reply, game_flow.waiting_for_person(game_id, scene.id, i))
+            (e.reply, game_flow.waiting_for_player(game_id, scene.id, i))
             for i, e in enumerate(scene.table_talk)
         )
 
@@ -40,6 +45,8 @@ def render_table_talk(game_id: str, scene: Scene, can_talk: bool) -> None:
             ui.label(
                 "Before you act, ask the game master about what your hero can see, "
                 "or talk it over with a companion."
+                if people_here
+                else "Nothing said yet."
             ).classes("text-sm fantasy-text-muted")
         for index, entry in enumerate(scene.table_talk):
             _render_entry(game_id, scene, index, entry)
@@ -48,7 +55,8 @@ def render_table_talk(game_id: str, scene: Scene, can_talk: bool) -> None:
         ui.label("🗣️ At the table").classes("text-h6 fantasy-text-gold")
         said()
         if can_talk:
-            _render_form(game_id, said.refresh)
+            if people_here:
+                _render_form(game_id, said.refresh)
             ui.timer(
                 REFRESH_SECONDS, lambda: said.refresh() if [state()] != shown else None
             )
@@ -62,12 +70,15 @@ def _render_entry(game_id: str, scene: Scene, index: int, entry: TableTalk) -> N
         who = "🎲 Game master" if to_gm else entry.to
         if entry.reply is not None:
             ui.label(f"{who}: {entry.reply}").classes("text-sm fantasy-text-gold pl-4")
-        elif game_flow.waiting_for_person(game_id, scene.id, index):
+        elif (
+            game_flow.waiting_for_player(game_id, scene.id, index)
+            and game_flow.played_by(game_id, entry.to) == "person"
+        ):
             with ui.row().classes("w-full items-end gap-2 pl-4"):
                 answer = ui.input(label=f"{entry.to}'s answer").classes("grow")
                 ui.button(
                     "Answer",
-                    on_click=lambda: game_flow.answer_person(
+                    on_click=lambda: game_flow.answer_player(
                         game_id, scene.id, index, answer.value or ""
                     ),
                 )
@@ -80,7 +91,7 @@ def _render_form(game_id: str, redraw) -> None:
     if state is None:
         return
     people = [c for c in state.characters if c.played_by == "person"]
-    companions = [c.name for c in state.characters if c.played_by == "ai"]
+    others = [c.name for c in state.characters if c.played_by != "person"]
     if not people:
         return
 
@@ -88,7 +99,7 @@ def _render_form(game_id: str, redraw) -> None:
         hero = next(c for c in people if c.name == speaker)
         left = hero.gm_questions
         gm = f"The game master ({left} question{'s' if left != 1 else ''} left)"
-        return {TO_GAME_MASTER: gm} | {name: name for name in companions}
+        return {TO_GAME_MASTER: gm} | {name: name for name in others}
 
     with ui.row().classes("w-full items-end gap-2"):
         speaker = ui.select(
@@ -110,10 +121,8 @@ def _render_form(game_id: str, redraw) -> None:
         try:
             if to.value == TO_GAME_MASTER:
                 await game_flow.ask_game_master(game_id, speaker.value, text)
-            else:
-                await game_flow.talk_to_companion(
-                    game_id, speaker.value, to.value, text
-                )
+            elif await game_flow.say(game_id, speaker.value, to.value, text) is None:
+                ui.notify(f"{to.value} answers when they can.")
             message.value = ""
         except ValueError as e:
             ui.notify(str(e), type="warning")

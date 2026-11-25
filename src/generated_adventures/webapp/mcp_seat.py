@@ -1,43 +1,50 @@
-"""A seat at the table: play a person's hero from any MCP client, such as Claude.
+"""Seats at the table: an agent, such as Claude, plays a hero from any MCP client.
 
-The seat sees what a player at the table sees, and nothing more: the scene, the
+A game is set up with heroes for agents (Character.played_by "agent"). An agent
+sits down in one of their seats and plays that hero; several agents, from as
+many sessions or machines, play several heroes, and the people and the game's AI
+companions play the rest. One agent holds a seat at a time (by its MCP session);
+it keeps the seat while it keeps coming back.
+
+A seat sees what a player at the table sees, and nothing more: the scene, the
 game master's prompt, what was said at the table, the party's story map (only
 what the party has found) and the party's character sheets. It has no tool for
 the story graph or the plot, so the information boundary is the tool list
-itself. Its actions go through the same engine as the browser's: questions to
-the game master come from the hero's bank, AI companions make their own moves,
-and a dice check is rolled by the game, because a model can't roll fairly.
+itself. Its moves go into the same turn as everyone else's (game_flow): the
+turn is played once every hero the prompt is for has moved. A dice check is
+rolled by the game, because a model can't roll fairly.
 
 It runs inside the web app (MCP over HTTP at /seat/mcp), so it shares live games
-with the browser: a turn played in one shows up in the other, and a turn can
-only be played once. Every tool is async, so it runs on the app's event loop:
-the tools start AI companions' moves and answer the questions those moves wait
-on. Text only: it never returns pictures, which are made from player photos.
+with the browser. Every tool is async, so it runs on the app's event loop. Text
+only: it never returns pictures, which are made from player photos.
 """
 
 import asyncio
 import random
 
-from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver import Context, MCPServer
 from mcp.types import ToolAnnotations
 
-from generated_adventures.core.models import Game
+from generated_adventures.core.models import Game, Scene
 from generated_adventures.mcp_refusals import refusals
 from generated_adventures.webapp.services import game_flow
 
 DIE_SIDES = {"d6": 6, "d10": 10}
-# How often take_turn checks on AI companions still deciding.
-POLL_SECONDS = 0.5
+# How long look may wait for something new.
+MAX_WAIT = 30  # seconds
+WHO = {"person": "a person", "ai": "AI companion", "agent": "an agent"}
 
 seat = MCPServer(
     name="adventures-seat",
     title="Generated Adventures: a seat at the table",
     instructions=(
-        "You play a person's hero in a tabletop adventure run by an AI game "
-        "master. Start with list_tables, then look at a game. Before acting you "
-        "may ask the game master about what your hero can see (questions are "
-        "scarce) or talk to an AI companion. Then take_turn. Play in character, "
-        "for your own heroes only; the game master decides what happens."
+        "You play a hero in a tabletop adventure run by a game master. Start "
+        "with list_tables, then sit_down in a free agent's seat. Each scene, "
+        "look, and before acting you may ask the game master about what your "
+        "hero can see (questions are scarce) or talk to another hero. Then "
+        "take_turn. The scene is played once every hero has moved: look with "
+        "wait_seconds to wait for it. Play in character, for your own hero "
+        "only; the game master decides what happens."
     ),
 )
 LOOKS = ToolAnnotations(read_only_hint=True, open_world_hint=False)
@@ -47,120 +54,96 @@ ACTS = ToolAnnotations(read_only_hint=False, open_world_hint=False)
 @seat.tool(annotations=LOOKS)
 @refusals
 async def list_tables() -> str:
-    """Games under way: id, scenario, scene and party. AI companions play their
-    own heroes; you play the others."""
+    """Games under way: id, scenario, scene, and each hero with who plays it.
+    You can sit in an agent's seat that is free."""
     lines = []
-    for game_id, scenario, summary in game_flow.list_saved_games():
-        state = game_flow.open_game(game_id)
+    for game_id, scenario, _summary in game_flow.list_saved_games():
+        state = game_flow.load_game(game_id)
         if state is None or not state.scenes:
             continue
         status = state.scenes[-1].game_status
-        party = ", ".join(
-            c.name + (" (AI companion)" if c.played_by == "ai" else "")
-            for c in state.characters
-        )
+        heroes = []
+        for c in state.characters:
+            who = WHO[c.played_by]
+            if c.played_by == "agent":
+                taken = game_flow.seat_holder(game_id, c.name) is not None
+                who += ", seat taken" if taken else ", seat free"
+            heroes.append(f"{c.name} ({who})")
         lines.append(
             f"- {game_id}: {scenario}, scene {state.scenes[-1].id} ({status}); "
-            f"{summary}; party: {party}"
+            f"heroes: {', '.join(heroes)}"
         )
     return "\n".join(lines) or "No games under way. Start one in the web app."
 
 
-@seat.tool(annotations=LOOKS)
+@seat.tool(annotations=ACTS)
 @refusals
-async def look(game_id: str) -> str:
-    """The table as your heroes see it: the scene, what the game master asks and
-    of whom, what was said at the table, questions waiting for your answer, your
-    questions left for the game master, the story map and the party's sheets.
-    Looking also lets AI companions start on their moves."""
-    state = _game(game_id)
-    scene = state.scenes[-1]
-    parts = [f"# Scene {scene.id}", scene.text]
-    if scene.game_status != "ongoing":
-        parts.append(f"The adventure has ended: {scene.game_status}.")
-        return "\n\n".join(parts)
-
-    targets = game_flow.prompt_targets(game_id)
-    prompt = scene.prompt
-    kind = prompt.type if prompt else "action"
-    ai = set(game_flow.ai_heroes(game_id, targets)) if kind != "party_choice" else set()
-    lines = [
-        f"## The game master asks {', '.join(targets)} ({kind}): "
-        f"{prompt.prompt_text if prompt else 'What do you do?'}"
-    ]
-    if kind == "dice_check":
-        lines.append("The game rolls the dice for everyone when you take the turn.")
-    elif kind == "party_choice" and prompt and prompt.options:
-        lines.append("The party chooses one of:")
-        lines += [f"- {option}" for option in prompt.options]
-    for name in targets:
-        if name in ai:
-            game_flow.start_ai_move(game_id, name)
-            move = game_flow.ai_move_status(game_id, name)
-            lines.append(
-                f"- {name} (AI companion): "
-                + (f"decided: {move}" if move else "still deciding")
-            )
-        elif kind not in ("dice_check", "party_choice"):
-            lines.append(f"- {name}: your move")
-    parts.append("\n".join(lines))
-
-    if scene.table_talk:
-        talk = game_flow.format_table_talk(scene.table_talk)
-        waiting = [
-            f"- [{i}] {scene.table_talk[i].speaker} asks {scene.table_talk[i].to}: "
-            f"{scene.table_talk[i].message} (answer with answer_companion)"
-            for i in game_flow.waiting_questions(game_id)
-        ]
-        parts.append("## Said at the table\n" + talk)
-        if waiting:
-            parts.append("## Waiting for your answer\n" + "\n".join(waiting))
-
-    people = [c for c in state.characters if c.played_by == "person"]
-    parts.append(
-        "## Your questions for the game master\n"
-        + "\n".join(f"- {c.name}: {c.gm_questions} left" for c in people)
-    )
-    view = game_flow.party_view(game_id)
-    if view:
-        story_map, sheets = view
-        parts += ["## Story map", story_map, "## The party", "\n\n".join(sheets)]
-    return "\n\n".join(parts)
+async def sit_down(game_id: str, hero: str, ctx: Context) -> str:
+    """Sit in the seat of a hero an agent plays, and look at the table."""
+    _game(game_id)
+    game_flow.take_seat(game_id, hero, _holder(ctx))
+    return await look(game_id, ctx=ctx)
 
 
 @seat.tool(annotations=ACTS)
 @refusals
-async def ask_game_master(game_id: str, hero: str, question: str) -> str:
+async def stand_up(game_id: str, hero: str, ctx: Context) -> str:
+    """Leave a hero's seat for another agent."""
+    game_flow.leave_seat(game_id, hero, _holder(ctx))
+    return f"You left {hero}'s seat."
+
+
+@seat.tool(annotations=LOOKS)
+@refusals
+async def look(game_id: str, ctx: Context, wait_seconds: int = 0) -> str:
+    """The table as your heroes see it: the scene, what the game master asks and
+    of whom, who has moved, what was said at the table, questions waiting for
+    your answer, your questions left for the game master, the story map and the
+    party's sheets. With wait_seconds (30 at most), first waits for something
+    new: the next scene, or a question for your hero."""
+    _game(game_id)
+    mine = _mine(game_id, ctx)
+    game_flow.open_turn(game_id)
+    if wait_seconds > 0:
+        await _wait_for_news(game_id, mine, min(wait_seconds, MAX_WAIT))
+    return _table(_game(game_id), mine)
+
+
+@seat.tool(annotations=ACTS)
+@refusals
+async def ask_game_master(game_id: str, hero: str, question: str, ctx: Context) -> str:
     """Ask the game master about something your hero could see, hear or know
     right now, before you act. Uses one of the hero's scarce questions; the
     answer becomes part of the story."""
-    _person(_game(game_id), hero)
-    return await game_flow.ask_game_master(game_id, hero, question)
+    name = _yours(game_id, hero, ctx)
+    return await game_flow.ask_game_master(game_id, name, question)
 
 
 @seat.tool(annotations=ACTS)
 @refusals
-async def talk_to_companion(
-    game_id: str, hero: str, companion: str, message: str
-) -> str:
-    """Say something to an AI companion, in character, to plan together. It
-    answers once."""
-    _person(_game(game_id), hero)
-    return await game_flow.talk_to_companion(game_id, hero, companion, message)
+async def talk_to(game_id: str, hero: str, to: str, message: str, ctx: Context) -> str:
+    """Say something to another hero, in character, to plan together. An AI
+    companion answers at once; a person or an agent answers when they can, and
+    look shows it."""
+    name = _yours(game_id, hero, ctx)
+    reply = await game_flow.say(game_id, name, to, message)
+    if reply is None:
+        return f"Said. {to} answers when they can; look shows it."
+    return f"{to}: {reply}"
 
 
 @seat.tool(annotations=ACTS)
 @refusals
-async def answer_companion(game_id: str, question: int, answer: str) -> str:
-    """Answer what an AI companion asked your hero: `question` is its number in
+async def answer(game_id: str, question: int, answer: str, ctx: Context) -> str:
+    """Answer what another hero said to yours: `question` is its number in
     look's "Waiting for your answer"."""
     state = _game(game_id)
     scene = state.scenes[-1]
     if question not in game_flow.waiting_questions(game_id):
         raise ValueError(f"Nothing waits for an answer at [{question}]; look again")
     entry = scene.table_talk[question]
-    _person(state, entry.to)
-    game_flow.answer_person(game_id, scene.id, question, answer)
+    _yours(game_id, entry.to, ctx)
+    game_flow.answer_player(game_id, scene.id, question, answer)
     return f"{entry.to} answered {entry.speaker}."
 
 
@@ -169,6 +152,7 @@ async def answer_companion(game_id: str, question: int, answer: str) -> str:
 async def take_turn(
     game_id: str,
     scene: int,
+    ctx: Context,
     moves: dict[str, str] | None = None,
     choice: str | None = None,
 ) -> str:
@@ -178,89 +162,198 @@ async def take_turn(
     e.g. {"Mira Quill": "I ask Joss who lit the lantern."}; one or two
     sentences, first person, in character. Leave them out on a dice check: the
     game rolls. choice: on a party choice, one of the options word for word.
-    AI companions move by themselves. Returns the next scene, as look would."""
+    The scene is played once every hero has moved."""
     state = _game(game_id)
     current = state.scenes[-1]
     if current.id != scene:
         raise ValueError(f"The story is at scene {current.id}, not {scene}; look again")
+    if game_flow.turn_error(game_id) is not None:
+        game_flow.retry_turn(game_id)
+        return "The game master tries the next scene again. Look with wait_seconds."
+    mine = _mine(game_id, ctx)
+    if not mine:
+        raise ValueError("You sit in no seat at this table: sit_down first")
+    targets = game_flow.prompt_targets(game_id)
     prompt = current.prompt
     kind = prompt.type if prompt else "action"
-    targets = game_flow.prompt_targets(game_id)
-
-    if kind == "party_choice" and prompt and prompt.options:
-        picked = next(
-            (o for o in prompt.options if choice and o.casefold() == choice.casefold()),
-            None,
-        )
-        if picked is None:
-            raise ValueError("Choose one of: " + "; ".join(prompt.options))
-        chosen = {targets[0]: picked}
-    elif kind == "dice_check":
-        sides = DIE_SIDES[(prompt.dice_type if prompt else None) or "d10"]
-        chosen = {name: str(random.randint(1, sides)) for name in targets}
+    if kind == "party_choice":
+        if not choice:
+            raise ValueError("This is a party choice: give choice, one of the options")
+        given = {targets[0]: choice}
     else:
-        chosen = await _gather_moves(game_id, targets, moves or {})
-        if isinstance(chosen, str):
-            return chosen  # someone is still waiting on you
-
-    action = game_flow.party_action(kind, targets, chosen)
+        yours = [t for t in targets if t in mine]
+        if not yours:
+            raise ValueError(
+                f"The prompt is for {', '.join(targets)}; none of them is yours"
+            )
+        if kind == "dice_check":
+            sides = DIE_SIDES[(prompt.dice_type if prompt else None) or "d10"]
+            given = {name: str(random.randint(1, sides)) for name in yours}
+        else:
+            moves = moves or {}
+            given = {}
+            for name in yours:
+                move = next((m for k, m in moves.items() if _same(k, name)), "")
+                if not move.strip():
+                    raise ValueError(f"Give a move for {name}")
+                given[name] = move
     try:
-        await game_flow.advance_scene(game_id, action, answering=scene)
+        game_flow.give_moves(game_id, scene, given)
     except game_flow.TurnTaken as e:
         raise ValueError(f"{e} Look again.") from e
-    return await look(game_id)
+    return _turn_status(game_id, given)
 
 
-async def _gather_moves(
-    game_id: str, targets: list[str], moves: dict[str, str]
-) -> dict[str, str] | str:
-    """Every target's move: yours from ``moves``, the AI companions' as they
-    decide. Returns a message instead when a companion waits for your answer."""
-    ai = set(game_flow.ai_heroes(game_id, targets))
-    chosen: dict[str, str] = {}
-    missing = []
-    for name in targets:
-        if name in ai:
-            continue
-        given = next((m for k, m in moves.items() if _same_hero(k, name)), None)
-        if given and given.strip():
-            chosen[name] = given.strip()
-        else:
-            missing.append(name)
-    if missing:
-        raise ValueError(f"Give a move for {', '.join(missing)}")
+# --- What a seat sees ----------------------------------------------------------------
 
-    tasks = {name: game_flow.start_ai_move(game_id, name) for name in ai}
-    while not all(t is None or t.done() for t in tasks.values()):
-        if game_flow.waiting_questions(game_id):
-            return "An AI companion is waiting for your answer:\n\n" + await look(
-                game_id
+
+def _table(state: Game, mine: list[str]) -> str:
+    scene = state.scenes[-1]
+    game_id = state.id
+    parts = [f"# Scene {scene.id}", scene.text]
+    if scene.game_status != "ongoing":
+        parts.append(f"The adventure has ended: {scene.game_status}.")
+        return "\n\n".join(parts)
+    parts.append(
+        f"You play {', '.join(mine)}."
+        if mine
+        else "You sit in no seat at this table: sit_down to play a hero."
+    )
+    parts.append(_prompt_lines(game_id, scene, mine))
+
+    if scene.table_talk:
+        talk = game_flow.format_table_talk(scene.table_talk)
+        parts.append("## Said at the table\n" + talk)
+        waiting = [
+            f"- [{i}] {scene.table_talk[i].speaker} says to {scene.table_talk[i].to}: "
+            f"{scene.table_talk[i].message} (reply with answer)"
+            for i in game_flow.waiting_questions(game_id)
+            if scene.table_talk[i].to in mine
+        ]
+        if waiting:
+            parts.append("## Waiting for your answer\n" + "\n".join(waiting))
+
+    if mine:
+        parts.append(
+            "## Your questions for the game master\n"
+            + "\n".join(
+                f"- {c.name}: {c.gm_questions} left"
+                for c in state.characters
+                if c.name in mine
             )
-        await asyncio.sleep(POLL_SECONDS)
-    for name, task in tasks.items():
-        move = task.result() if task and task.exception() is None else None
-        if not move:
-            raise ValueError(f"{name}'s AI player couldn't decide; try again")
-        chosen[name] = move
-    return chosen
+        )
+    view = game_flow.party_view(game_id)
+    if view:
+        story_map, sheets = view
+        parts += ["## Story map", story_map, "## The party", "\n\n".join(sheets)]
+    return "\n\n".join(parts)
+
+
+def _prompt_lines(game_id: str, scene: Scene, mine: list[str]) -> str:
+    targets = game_flow.prompt_targets(game_id)
+    prompt = scene.prompt
+    kind = prompt.type if prompt else "action"
+    lines = [
+        f"## The game master asks {', '.join(targets)} ({kind}): "
+        f"{prompt.prompt_text if prompt else 'What do you do?'}"
+    ]
+    if kind == "dice_check":
+        lines.append("The game rolls the dice for your heroes when you take the turn.")
+    elif kind == "party_choice" and prompt and prompt.options:
+        lines.append("The party chooses one of:")
+        lines += [f"- {option}" for option in prompt.options]
+    if kind != "party_choice":
+        for name in targets:
+            move = game_flow.given_move(game_id, name)
+            if name in mine:
+                who, waiting = "you", "your move"
+            else:
+                who = WHO[game_flow.played_by(game_id, name) or "person"]
+                waiting = "still deciding"
+            lines.append(f"- {name} ({who}): {f'moved: {move}' if move else waiting}")
+    status = _status(game_id)
+    if status:
+        lines.append(status)
+    return "\n".join(lines)
+
+
+def _status(game_id: str) -> str:
+    error = game_flow.turn_error(game_id)
+    if error is not None:
+        hint = game_flow.failure_hint(error) or "Something went wrong."
+        return f"Writing the next scene failed: {hint} take_turn again to retry."
+    if game_flow.turn_playing(game_id):
+        return "Every hero has moved: the game master is writing the next scene."
+    return ""
+
+
+def _turn_status(game_id: str, given: dict[str, str]) -> str:
+    said = "; ".join(f"{name}: {move}" for name, move in given.items())
+    missing = game_flow.missing_moves(game_id)
+    if missing:
+        return f"Your move is in ({said}). The turn waits for {', '.join(missing)}."
+    return (
+        f"Your move is in ({said}). Every hero has moved: the game master is "
+        "writing the next scene. Look with wait_seconds to see it."
+    )
+
+
+async def _wait_for_news(game_id: str, mine: list[str], wait: float) -> None:
+    """Until the next scene, a question for one of ``mine``, a failed turn, or
+    ``wait`` seconds."""
+    scene = _game(game_id).scenes[-1]
+
+    def asked() -> set[int]:
+        return {
+            i
+            for i in game_flow.waiting_questions(game_id)
+            if scene.table_talk[i].to in mine
+        }
+
+    before = asked()
+    until = asyncio.get_running_loop().time() + wait
+    while asyncio.get_running_loop().time() < until:
+        if _game(game_id).scenes[-1].id != scene.id or asked() - before:
+            return
+        if game_flow.turn_error(game_id) is not None:
+            return
+        await asyncio.sleep(game_flow.POLL_SECONDS)
+
+
+# --- Who is asking ---------------------------------------------------------------------
+
+
+def _holder(ctx: Context | None) -> str:
+    """The agent calling: its MCP session. Without one (a direct call), "local"."""
+    try:
+        headers = ctx.headers if ctx is not None else None
+    except ValueError:  # not inside a request
+        headers = None
+    return (headers or {}).get("mcp-session-id") or "local"
+
+
+def _mine(game_id: str, ctx: Context | None) -> list[str]:
+    return game_flow.seated_heroes(game_id, _holder(ctx))
+
+
+def _yours(game_id: str, hero: str, ctx: Context | None) -> str:
+    """The name of ``hero`` if the caller sits in its seat; ValueError if not."""
+    mine = _mine(game_id, ctx)
+    name = next((m for m in mine if _same(m, hero)), None)
+    if name is None:
+        held = ", ".join(mine) or "no seat"
+        raise ValueError(f"You don't sit in {hero}'s seat (you hold: {held})")
+    return name
 
 
 def _game(game_id: str) -> Game:
-    state = game_flow.open_game(game_id)
+    state = game_flow.load_game(game_id)
     if state is None or not state.scenes:
         raise ValueError(f"No game under way with id {game_id}; try list_tables")
     return state
 
 
-def _person(state: Game, hero: str) -> None:
-    """The seat speaks only for people's heroes: AI companions act for themselves."""
-    match = next((c for c in state.characters if _same_hero(hero, c.name)), None)
-    if match is None:
-        raise ValueError(f"No hero called {hero!r}")
-    if match.played_by == "ai":
-        raise ValueError(f"{match.name} is an AI companion and acts for itself")
-
-
-def _same_hero(given: str, name: str) -> bool:
-    given = given.strip().casefold()
-    return given == name.casefold() or given == name.split()[0].casefold()
+def _same(a: str, b: str) -> bool:
+    """The same hero, by full name or first name ("Mira" for "Mira Quill")."""
+    a, b = a.strip().casefold(), b.strip().casefold()
+    return a == b or a == b.split()[0] or b == a.split()[0]

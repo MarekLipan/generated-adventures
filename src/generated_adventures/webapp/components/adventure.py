@@ -17,6 +17,9 @@ from .table_talk import render_table_talk
 
 logger = logging.getLogger(__name__)
 
+# How often the page follows the turn.
+REFRESH_SECONDS = 1.0
+
 
 def render_scene_navigation(game_state, scene_index, render_scene_callback):
     """Render navigation buttons for moving between scenes.
@@ -273,7 +276,6 @@ async def start_adventure(main_container, game_id: str):
                 # Get prompt information
                 prompt = scene.prompt
                 if prompt:
-                    prompt_type = prompt.type
                     prompt_text = prompt.prompt_text
                     target_character = prompt.target_character
                     target_label = (
@@ -297,188 +299,15 @@ async def start_adventure(main_container, game_id: str):
 
                 # Skip the input rendering for historical scenes
             else:
-                # Current scene - show interactive prompt
-                # Get prompt information
+                # Current scene: the prompt, the table, and the turn
                 prompt = scene.prompt
-                if not prompt:
-                    # Fallback if no prompt data
-                    prompt_type = "action"
-                    prompt_text = "What do you do?"
-                    target_character = None
-                else:
-                    prompt_type = prompt.type
-                    prompt_text = prompt.prompt_text
-                    target_character = prompt.target_character
-
+                prompt_text = prompt.prompt_text if prompt else "What do you do?"
                 targets = game_flow.prompt_targets(game_id)
-                is_multi = len(targets) > 1
-
-                # Display the prompt, addressed to the concrete character(s)
                 ui.label(f"🎯 {', '.join(targets)}: {prompt_text}").classes(
                     "text-lg font-semibold mb-4 fantasy-text-gold"
                 )
                 render_table_talk(game_id, scene, can_talk=True)
-
-                # Render appropriate input based on prompt type
-                action_input = None
-                character_dice_inputs = {}  # Per-character inputs when >1 acts
-                party_choice_options = []  # Set for a party_choice (group fork)
-
-                if prompt_type == "dice_check":
-                    dice_display = (
-                        prompt.dice_type if prompt and prompt.dice_type else "dice"
-                    )
-                    if is_multi:
-                        ui.label(f"🎲 Each character rolls {dice_display}:").classes(
-                            "text-sm fantasy-text-muted mb-3 stat-label"
-                        )
-                        for char_name in targets:
-                            character_dice_inputs[char_name] = ui.number(
-                                label=f"{char_name}'s Roll",
-                                placeholder=f"Enter {char_name}'s dice result",
-                                min=1,
-                            ).classes("w-full mb-2")
-                    else:
-                        ui.label(
-                            f"🎲 {targets[0]} rolls {dice_display} — enter the result:"
-                        ).classes("text-sm fantasy-text-muted mb-3 stat-label")
-                        action_input = ui.number(
-                            label="Dice Result",
-                            placeholder="Enter the sum of your dice roll",
-                            min=1,
-                        ).classes("w-full")
-
-                elif prompt_type == "dialogue":
-                    if is_multi:
-                        ui.label(
-                            "💬 Each character says their line (quotes added automatically):"
-                        ).classes("text-sm fantasy-text-muted mb-3 stat-label")
-                        for char_name in targets:
-                            character_dice_inputs[char_name] = ui.input(
-                                label=f"{char_name} says",
-                                placeholder=f"What does {char_name} say?",
-                            ).classes("w-full mb-2")
-                    else:
-                        ui.label(
-                            f"💬 What does {targets[0]} say? (quotes added automatically)"
-                        ).classes("text-sm fantasy-text-muted mb-3 stat-label")
-                        action_input = ui.input(
-                            label="Dialogue", placeholder="What do you say?"
-                        ).classes("w-full")
-
-                elif prompt_type == "party_choice" and prompt:
-                    # PromptType turns a party_choice without options into an action.
-                    party_choice_options = list(prompt.options or [])
-                    ui.label("🧭 The party decides together — choose one:").classes(
-                        "text-sm fantasy-text-muted mb-3 stat-label"
-                    )
-
-                else:  # action
-                    if is_multi:
-                        ui.label("⚔️ Each character describes their action:").classes(
-                            "text-sm fantasy-text-muted mb-3 stat-label"
-                        )
-                        for char_name in targets:
-                            character_dice_inputs[char_name] = ui.input(
-                                label=f"{char_name}'s Action",
-                                placeholder=f"What does {char_name} do?",
-                            ).classes("w-full mb-2")
-                    else:
-                        ui.label(f"⚔️ What does {targets[0]} do?").classes(
-                            "text-sm fantasy-text-muted mb-3 stat-label"
-                        )
-                        action_input = ui.input(
-                            label="Action", placeholder="Describe your action"
-                        ).classes("w-full")
-
-                # AI companions answer for their own heroes. The players watch each
-                # answer appear, and can type it in themselves if an AI player fails.
-                # A party choice is the people's to make.
-                ai_names = (
-                    []
-                    if prompt_type == "party_choice"
-                    else game_flow.ai_heroes(game_id, targets)
-                )
-                ai_inputs = {
-                    name: character_dice_inputs.get(name, action_input)
-                    for name in ai_names
-                }
-
-                async def on_submit(_e=None, chosen=None):
-                    # A party_choice submits the picked option directly.
-                    if chosen is not None:
-                        moves = {targets[0]: chosen}
-                    else:
-                        fields = character_dice_inputs or {targets[0]: action_input}
-                        moves = {
-                            name: str(
-                                int(field.value)
-                                if prompt_type == "dice_check"
-                                else field.value
-                            )
-                            for name, field in fields.items()
-                            if field is not None and field.value not in (None, "")
-                        }
-                    player_action = game_flow.party_action(prompt_type, targets, moves)
-
-                    # Show loading indicator
-                    show_loading(
-                        main_container,
-                        "🎲 Generating Next Scene...",
-                        "The Dungeon Master is crafting your story...",
-                        game_id=game_id,
-                    )
-
-                    try:
-                        next_scene = await game_flow.advance_scene(
-                            game_id, player_action, answering=scene.id
-                        )
-                        if next_scene:
-                            render_scene(next_scene)
-                        else:
-                            main_container.clear()
-                            with ui.card().classes("fantasy-panel"):
-                                ui.label("📜 The Tale Concludes").classes("text-h5")
-                                ui.label("No further scenes.").classes(
-                                    "loading-message mt-2"
-                                )
-                    except game_flow.TurnTaken as e:
-                        # Another tab or the MCP seat played this turn first.
-                        ui.notify(str(e), type="info")
-                        latest = game_flow.get_current_scene(game_id)
-                        if latest:
-                            render_scene(latest)
-                    except Exception as e:
-                        show_api_error(
-                            main_container,
-                            error=e,
-                            title="Error Generating Scene",
-                            message="The Dungeon Master encountered an issue while crafting the story.",
-                            # The game is unchanged, so the same action can go again.
-                            retry_callback=lambda: asyncio.create_task(
-                                on_submit(chosen=player_action)
-                            ),
-                        )
-
-                if party_choice_options:
-                    with ui.column().classes("gap-2 w-full mt-4 mb-6"):
-                        for opt in party_choice_options:
-                            ui.button(
-                                opt,
-                                on_click=lambda _e=None, o=opt: asyncio.create_task(
-                                    on_submit(chosen=o)
-                                ),
-                            ).classes("w-full")
-                else:
-                    submit = ui.button("⚔️ Submit", on_click=on_submit).classes(
-                        "mt-4 mb-6 w-full"
-                    )
-                    if ai_inputs:
-                        if len(ai_inputs) == len(targets):
-                            submit.text = "▶ Continue"
-                        _play_ai_companions(
-                            game_id, prompt_type, ai_inputs, submit, main_container
-                        )
+                _render_turn(game_id, scene, render_scene)
 
             # Party Status section - after action input
             game_state = game_flow.get_game_state(game_id)
@@ -526,32 +355,152 @@ async def start_adventure(main_container, game_id: str):
                 )
 
 
-def _play_ai_companions(game_id, prompt_type, ai_inputs, submit, container) -> None:
-    """Let each AI companion fill in its hero's input, one after another. Before
-    its move it may ask the game master or talk to the party; a question for a
-    person's hero waits at the table for their answer."""
-    submit.disable()
-    for name, field in ai_inputs.items():
-        field.disable()
-        field.props(f'placeholder="🤖 {name} is thinking…" hint="🤖 AI player"')
+def _render_turn(game_id: str, scene, render_scene) -> None:
+    """The current prompt's answer: a field for each person's hero, the AI
+    companions' and agents' moves as they come in, and the turn as it goes on.
 
-    async def play() -> None:
-        for name, field in ai_inputs.items():
-            try:
-                move = await game_flow.ai_move(game_id, name)
-            except Exception as e:  # noqa: BLE001 - a person can still answer
-                logger.warning(f"{name}'s AI player failed: {e}")
-                move = None
-            if move is None:
-                field.enable()
-                field.props(f'placeholder="Type the move for {name}"')
-                with container:
-                    ui.notify(
-                        f"{name}'s AI player couldn't decide. Enter their move.",
-                        type="warning",
+    The turn belongs to the game (game_flow), not to this page: moves from the
+    seats and the game's AI player count as soon as they're given, and the turn
+    is played once every hero has moved, wherever the last move came from. The
+    page follows it, so a table of agents can be watched.
+    """
+    game_flow.open_turn(game_id)
+    state = game_flow.get_game_state(game_id)
+    prompt = scene.prompt
+    kind = prompt.type if prompt else "action"
+    targets = game_flow.prompt_targets(game_id)
+    dice = prompt.dice_type if prompt and prompt.dice_type else "dice"
+    people_here = bool(state) and any(c.played_by == "person" for c in state.characters)
+    area = ui.column().classes("w-full max-w-4xl gap-2")
+    fields: dict = {}
+    others: dict[str, ui.label] = {}
+    shown = {"phase": "moves"}
+
+    def give(moves: dict[str, str]) -> None:
+        try:
+            game_flow.give_moves(game_id, scene.id, moves)
+        except game_flow.TurnTaken as e:
+            ui.notify(str(e), type="info")
+        except ValueError as e:
+            ui.notify(str(e), type="warning")
+        follow()
+
+    with area:
+        if kind == "party_choice":
+            options = list(prompt.options or []) if prompt else []
+            if people_here:
+                ui.label("🧭 The party decides together — choose one:").classes(
+                    "text-sm fantasy-text-muted mb-3 stat-label"
+                )
+                for option in options:
+                    ui.button(
+                        option, on_click=lambda _e=None, o=option: give({targets[0]: o})
+                    ).classes("w-full")
+            else:
+                ui.label("🧭 The party chooses one of: " + "; ".join(options)).classes(
+                    "text-sm fantasy-text-muted"
+                )
+        else:
+            for name in targets:
+                who = game_flow.played_by(game_id, name)
+                if who == "person":
+                    fields[name] = _move_field(kind, name, dice)
+                elif who == "ai":
+                    field = _move_field(kind, name, dice)
+                    field.disable()
+                    field.props(
+                        f'placeholder="🤖 {name} is thinking…" hint="🤖 AI player"'
                     )
-                continue
-            field.value = int(move) if prompt_type == "dice_check" else move
-        submit.enable()
+                    fields[name] = field
+                else:
+                    others[name] = ui.label(
+                        f"🪑 {name}: waiting for its agent"
+                    ).classes("text-sm fantasy-text-muted")
+            if any(game_flow.played_by(game_id, n) == "person" for n in fields):
+                ui.button(
+                    "⚔️ Submit",
+                    on_click=lambda: give(
+                        {
+                            name: str(int(f.value) if kind == "dice_check" else f.value)
+                            for name, f in fields.items()
+                            if f.enabled and f.value not in (None, "")
+                        }
+                    ),
+                ).classes("mt-4 mb-6 w-full")
+        status = ui.label("").classes("loading-message")
 
-    asyncio.create_task(play())
+    def follow() -> None:
+        """Bring the page up to date with the turn."""
+        current = game_flow.get_current_scene(game_id)
+        if current is not None and current.id != scene.id:
+            timer.cancel()
+            render_scene(current)
+            return
+        error = game_flow.turn_error(game_id)
+        if error is not None:
+            if shown["phase"] != "error":
+                shown["phase"] = "error"
+                area.clear()
+                with area:
+                    hint = game_flow.failure_hint(error)
+                    ui.label("⚠️ The next scene couldn't be written.").classes("text-h6")
+                    ui.label(hint or f"Error: {error}").classes("loading-message")
+                    ui.button(
+                        "🔄 Try again",
+                        on_click=lambda: (game_flow.retry_turn(game_id), follow()),
+                    )
+            return
+        if game_flow.turn_playing(game_id):
+            if shown["phase"] != "playing":
+                shown["phase"] = "playing"
+                area.clear()
+                with area:
+                    ui.spinner(size="lg")
+                    ui.label("🎲 The game master is writing the next scene...").classes(
+                        "loading-message"
+                    )
+                    if game_flow.agent_is_game_master(game_id):
+                        ui.label(
+                            "🪑 The game master is an agent at the game master's "
+                            "chair (/gm/mcp)."
+                        ).classes("loading-message")
+            return
+        for name, field in fields.items():
+            move = game_flow.given_move(game_id, name)
+            if move is not None:
+                field.value = int(move) if kind == "dice_check" else move
+                field.disable()
+            elif game_flow.played_by(game_id, name) == "ai" and not field.enabled:
+                if game_flow.ai_move_failed(game_id, name):
+                    field.enable()
+                    field.props(f'placeholder="Type the move for {name}"')
+                    ui.notify(f"{name}'s AI player couldn't decide. Enter their move.")
+        for name, label in others.items():
+            move = game_flow.given_move(game_id, name)
+            if move is not None:
+                label.text = f"🪑 {name}: {move}"
+            elif game_flow.seat_holder(game_id, name) is not None:
+                label.text = f"🪑 {name}: its agent is deciding"
+        missing = game_flow.missing_moves(game_id)
+        status.text = f"Waiting for {', '.join(missing)}." if missing else ""
+
+    timer = ui.timer(REFRESH_SECONDS, follow)
+    follow()
+
+
+def _move_field(kind: str, name: str, dice: str):
+    """The input for one hero's move."""
+    if kind == "dice_check":
+        return ui.number(
+            label=f"{name}'s roll ({dice})",
+            placeholder=f"Enter {name}'s dice result",
+            min=1,
+        ).classes("w-full mb-2")
+    if kind == "dialogue":
+        return ui.input(
+            label=f"{name} says (quotes added automatically)",
+            placeholder=f"What does {name} say?",
+        ).classes("w-full mb-2")
+    return ui.input(
+        label=f"{name}'s action", placeholder=f"What does {name} do?"
+    ).classes("w-full mb-2")

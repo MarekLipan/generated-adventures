@@ -79,7 +79,7 @@ async def test_a_companion_asks_a_person_and_waits_for_the_answer(table, scripte
 
     scripted([("talk_to", {"hero_name": "Mira Quill", "message": "Ready?"})])
 
-    await game.ai_move(table.id, "Bran Holt", ask_person=ask_person)
+    await game.ai_move(table.id, "Bran Holt", ask_player=ask_person)
 
     assert asked == [("Bran Holt", "Mira Quill", "Ready?")]
     assert table.scenes[-1].table_talk[0].reply == "Yes, go."
@@ -156,12 +156,12 @@ async def test_a_question_for_a_person_waits_until_answered(table, scripted):
     scripted([("talk_to", {"hero_name": "Mira", "message": "Ready?"})])
     move = asyncio.create_task(game_flow.ai_move(table.id, "Bran Holt"))
     scene = table.scenes[-1]
-    while not game_flow.waiting_for_person(table.id, scene.id, 0):
+    while not game_flow.waiting_for_player(table.id, scene.id, 0):
         await asyncio.sleep(0.01)
     assert not move.done()
 
-    game_flow.answer_person(table.id, scene.id, 0, "Yes, go.")
+    game_flow.answer_player(table.id, scene.id, 0, "Yes, go.")
 
     assert await move == "I climb in. (1 answers heard)"
     assert scene.table_talk[0].reply == "Yes, go."
-    assert not game_flow.waiting_for_person(table.id, scene.id, 0)
+    assert not game_flow.waiting_for_player(table.id, scene.id, 0)

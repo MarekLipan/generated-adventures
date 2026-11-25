@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -29,10 +30,13 @@ logging.getLogger("google_genai.models").setLevel(logging.WARNING)
 game_log.setup_app_log()
 logger = logging.getLogger(__name__)
 
-# MCP for agents such as Claude: a seat at the table for a player, /seat/mcp
-# (see mcp_seat), and the game master's chair, /gm/mcp (see mcp_gm).
-seat_app = seat.streamable_http_app()
-gm_app = gm.streamable_http_app()
+# MCP for agents such as Claude: seats at the table for heroes, /seat/mcp (see
+# mcp_seat), and the game master's chair, /gm/mcp (see mcp_gm). Served on the
+# app's own host (cli.py): on localhost, mcp refuses requests naming another
+# host; with --host 0.0.0.0, agents on your network can sit down too.
+MCP_HOST = os.environ.get("ADVENTURES_HOST", "127.0.0.1")
+seat_app = seat.streamable_http_app(host=MCP_HOST)
+gm_app = gm.streamable_http_app(host=MCP_HOST)
 
 
 @asynccontextmanager
@@ -128,6 +132,12 @@ def main_page():
             companions_input = ui.number(
                 label="AI companions", value=0, min=0, max=3
             ).tooltip("Heroes played by the game's own AI player")
+            agents_input = ui.number(
+                label="Agents' heroes", value=0, min=0, max=6
+            ).tooltip(
+                "Heroes played by outside agents, such as Claude, each from its "
+                "seat at the table (/seat/mcp)"
+            )
             gm_input = ui.select(
                 {"built-in": "The game's own game master", "agent": "An agent"},
                 value="built-in",
@@ -138,7 +148,8 @@ def main_page():
             )
 
             def start(_e=None):
-                counts = [int(i.value or 0) for i in (players_input, companions_input)]
+                fields = (players_input, companions_input, agents_input)
+                counts = [int(i.value or 0) for i in fields]
                 if sum(counts) < 1:
                     ui.notify("The party needs at least one hero.", type="warning")
                     return
@@ -150,10 +161,8 @@ def main_page():
 
         seats = await dialog
         if seats:
-            people, companions, game_master = seats
-            game_id = game_flow.create_new_game(
-                people, companions, game_master=game_master
-            )
+            people, companions, agents, game_master = seats
+            game_id = game_flow.create_new_game(people, companions, agents, game_master)
             await show_scenarios(main_container, game_id)
 
     async def load_game_dialog():
