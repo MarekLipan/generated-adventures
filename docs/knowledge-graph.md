@@ -9,7 +9,9 @@ checks what it reports against them, so:
 - a secret comes out only after the party finds a clue that leads to it;
 - the adventure ends only once the key secrets are uncovered.
 
-The graph is pydantic models inside the save file, with no graph database.
+The graph is pydantic models inside the save file, with no graph database. The
+checks don't depend on who writes the story: an agent in the game master's chair
+(see [architecture](architecture.md)) is held to the same rules as the model.
 
 ## Ontology
 

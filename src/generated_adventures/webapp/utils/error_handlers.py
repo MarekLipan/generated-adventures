@@ -70,3 +70,7 @@ def show_loading(
             ui.label(title).classes("text-h5 mb-4")
             ui.spinner(size="lg")
             ui.label(message).classes("loading-message mt-4")
+            if game_flow.agent_is_game_master():
+                ui.label("🪑 An agent sits in the game master's chair.").classes(
+                    "loading-message mt-2"
+                )

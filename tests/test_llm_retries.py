@@ -12,6 +12,7 @@ from pydantic_ai.messages import ModelResponse, TextPart
 
 from generated_adventures.core import game, llm, persistence
 from generated_adventures.core.generation import scenes
+from generated_adventures.core.generation.gm import GMAnswer
 from generated_adventures.core.knowledge.actions import ActionReading
 from generated_adventures.core.models import GeneratedScene, PromptType
 
@@ -45,16 +46,27 @@ async def test_unusable_replies_give_up_with_a_clear_error():
 async def test_a_hung_request_is_cut_off_and_asked_again(monkeypatch):
     import asyncio
 
+    from pydantic_ai.models.function import FunctionModel
+    from pydantic_ai.profiles import ModelProfile
+
     monkeypatch.setattr(llm, "REQUEST_TIMEOUT", 0.05)
     calls = []
 
-    async def hangs_once():
+    async def hangs_once(messages, info):
         calls.append(1)
         if len(calls) == 1:
             await asyncio.sleep(10)
-        return "done"
+        return ModelResponse(parts=[TextPart('{"answer": "done"}')])
 
-    assert await llm.call_with_retries(hangs_once) == "done"
+    model = FunctionModel(
+        hangs_once, profile=ModelProfile(supports_json_schema_output=True)
+    )
+    monkeypatch.setattr(llm, "get_text_model", lambda: model)
+    agent = llm.text_agent(GMAnswer, role="game master")
+
+    result = await llm.call_with_retries(agent.run, "Is the bridge safe?")
+
+    assert result.output.answer == "done"
     assert len(calls) == 2
 
 
@@ -113,7 +125,9 @@ async def test_agent_caps_the_reply_and_does_not_send_it_back(monkeypatch):
     monkeypatch.setattr(llm, "get_text_model", lambda: model)
 
     with pytest.raises(UnexpectedModelBehavior):
-        await llm.text_agent(GeneratedScene).run("Next scene, please.")
+        await llm.text_agent(GeneratedScene, role="game master").run(
+            "Next scene, please."
+        )
     assert len(seen) == 1  # no correction round with the broken reply
     assert seen[0]["max_tokens"] == llm.MAX_OUTPUT_TOKENS
 

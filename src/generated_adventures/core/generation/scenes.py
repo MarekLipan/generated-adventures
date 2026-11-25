@@ -270,7 +270,7 @@ async def _run_scene(
     party's changes are applied, the location and assets resolved, and the image
     and narration rendered in parallel.
     """
-    agent = text_agent(GeneratedScene, tools)
+    agent = text_agent(GeneratedScene, tools, role="game master")
     result = await call_with_retries(agent.run, prompt)
     generated = result.output
     problems = review(_report(generated, existing_locations)) if review else []

@@ -49,7 +49,9 @@ async def test_the_model_calls_a_tool_then_answers_with_its_result(
     monkeypatch.setattr(llm, "get_text_model", lambda: fake)
     rolled, roll_dice = _rolls()
 
-    result = await llm.text_agent(Roll, tools=[roll_dice]).run("Roll a d10.")
+    result = await llm.text_agent(Roll, tools=[roll_dice], role="game master").run(
+        "Roll a d10."
+    )
 
     assert seen_tools == [["roll_dice"], ["roll_dice"]]
     assert result.output == Roll(die="d10", result=rolled[0])
@@ -63,7 +65,7 @@ async def test_gemini_calls_a_tool_and_answers_in_the_schema():
     if not settings.GOOGLE_API_KEY:
         pytest.skip("GOOGLE_API_KEY is not set")
     rolled, roll_dice = _rolls()
-    agent = llm.text_agent(Roll, tools=[roll_dice])
+    agent = llm.text_agent(Roll, tools=[roll_dice], role="game master")
 
     result = await llm.call_with_retries(
         agent.run, "Roll a d10 with the roll_dice tool and report what it rolled."

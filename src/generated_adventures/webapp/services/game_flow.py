@@ -11,7 +11,15 @@ from __future__ import annotations
 import asyncio
 import pathlib
 
-from generated_adventures.core import game, game_log, llm, media, persistence, prompts
+from generated_adventures.core import (
+    chair,
+    game,
+    game_log,
+    llm,
+    media,
+    persistence,
+    prompts,
+)
 from generated_adventures.core.generation import characters, players, recap, scenarios
 from generated_adventures.core.knowledge import sample
 from generated_adventures.core.knowledge.graph import WorldGraph
@@ -486,12 +494,30 @@ async def generate_recap_voiceover(
     return await media.generate_recap_voiceover(game_id, scene_id, recap_text)
 
 
+# --- The game master's chair -------------------------------------------------------
+
+
+def gm_chair() -> chair.Chair:
+    """Where an outside agent sits to be the game master (see core/chair.py)."""
+    return chair.GAME_MASTER
+
+
+def agent_is_game_master() -> bool:
+    """Whether an agent sits in the game master's chair right now."""
+    return chair.GAME_MASTER.occupied()
+
+
 # --- Failures ---------------------------------------------------------------------
 
 
 def failure_hint(error: Exception) -> str | None:
     """What a known text-model failure means for the players; None for anything else,
     which is a bug in the game."""
+    if isinstance(error, chair.ChairEmptied):
+        return (
+            "The agent in the game master's chair stopped answering. Nothing was "
+            "lost: try again, and the built-in game master takes over."
+        )
     if isinstance(error, llm.ModelUnavailableError):
         return (
             "The AI service is turning requests away right now. That's on its side, "

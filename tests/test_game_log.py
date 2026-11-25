@@ -16,7 +16,7 @@ async def test_a_text_call_is_logged_in_full_to_its_game(fake_llm, isolated_logs
     fake_llm(lambda: ModelResponse(parts=[TextPart(json.dumps({"answer": "Yes"}))]))
 
     with game_log.for_game("game-1"):
-        await llm.text_agent(Reply).run("Is the lighthouse dark?")
+        await llm.text_agent(Reply, role="game master").run("Is the lighthouse dark?")
 
     log = (isolated_logs / "games" / "game-1.log").read_text(encoding="utf-8")
     assert "Text model:" in log and "→ Reply" in log
@@ -27,7 +27,7 @@ async def test_a_text_call_is_logged_in_full_to_its_game(fake_llm, isolated_logs
 
 async def test_a_follow_up_logs_only_the_new_messages(fake_llm, isolated_logs):
     fake_llm(lambda: ModelResponse(parts=[TextPart(json.dumps({"answer": "Yes"}))]))
-    agent = llm.text_agent(Reply)
+    agent = llm.text_agent(Reply, role="game master")
 
     with game_log.for_game("game-1"):
         first = await agent.run("First question")

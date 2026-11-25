@@ -51,4 +51,7 @@ uv run pytest                  # live tests are opt-in: pytest -m live
   `core/image_backends.py`, `core/tts_backends.py`), not direct SDK calls.
 - `core` never imports `webapp`; UI components reach the engine through
   `webapp/services/game_flow.py`.
+- Every text call names its role (`text_agent(..., role=...)`). Only the game
+  master knows the plot: a player's call (an AI companion's) gets none of it and
+  never reaches the game master's chair.
 - Generated data (`data/`: saves, media, logs) is not committed.

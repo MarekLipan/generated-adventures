@@ -345,7 +345,9 @@ async def prose_check(game_state: Game, scene: int, action: str | None):
         story=story,
         action=action,
     )
-    result = await llm.call_with_retries(llm.text_agent(ProseNotes).run, prompt)
+    result = await llm.call_with_retries(
+        llm.text_agent(ProseNotes, role="game master").run, prompt
+    )
     return ActionCheck(notes=result.output.notes)
 
 

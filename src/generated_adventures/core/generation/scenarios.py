@@ -80,7 +80,7 @@ async def generate_scenario_template(
     Returns:
         ScenarioTemplate object with name, one_liner, and full DM notes
     """
-    agent = text_agent(GeneratedScenarioTemplate)
+    agent = text_agent(GeneratedScenarioTemplate, role="game master")
 
     theme_key = theme if theme in SCENARIO_THEMES else "any"
     _label, theme_steering = SCENARIO_THEMES[theme_key]
@@ -257,7 +257,7 @@ async def generate_initial_locations(
     Sharing ids means the graph and the image pipeline point at the same place.
     A location the model skips still gets a plain entry from the graph.
     """
-    agent = text_agent(GeneratedLocationList)
+    agent = text_agent(GeneratedLocationList, role="game master")
     places = graph.of_type("location")
     logger.info(f"Detailing {len(places)} story graph locations for: {scenario_name}")
     listed = "\n".join(f"- {p.name}: {p.description}" for p in places)

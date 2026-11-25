@@ -1,6 +1,7 @@
 """Shared test fixtures."""
 
 import json
+import pathlib
 
 import pytest
 from eval_fixture import build_fixture
@@ -8,7 +9,8 @@ from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart, ToolRetu
 from pydantic_ai.models.function import FunctionModel
 from pydantic_ai.profiles import ModelProfile
 
-from generated_adventures.core import game, game_log, llm, persistence
+from generated_adventures.core import chair, game, game_log, llm, persistence
+from generated_adventures.core.generation import scenes
 from generated_adventures.core.knowledge.actions import ActionReading
 from generated_adventures.core.models import Character
 
@@ -35,6 +37,29 @@ def no_real_text_model(request, monkeypatch):
         )
 
     monkeypatch.setattr(llm, "get_text_model", refuse)
+
+
+@pytest.fixture
+def no_rendering(monkeypatch):
+    """Stub image, narration and asset-portrait rendering; record what was rendered."""
+    rendered = {}
+
+    def image(generator, game_id, scene_id, *args):
+        rendered["image"] = (game_id, scene_id)
+        return pathlib.Path(f"scene_{scene_id:03d}.png")
+
+    async def voiceover(game_id, scene_id, *args):
+        rendered["voice"] = (game_id, scene_id)
+        return pathlib.Path(f"scene_{scene_id:03d}.wav")
+
+    def assets(game_id, scene_id, present, existing, generator, art_style):
+        return existing, []
+
+    monkeypatch.setattr(scenes, "shared_image_generator", lambda: object())
+    monkeypatch.setattr(scenes, "generate_scene_image_sync", image)
+    monkeypatch.setattr(scenes, "generate_scene_voiceover", voiceover)
+    monkeypatch.setattr(scenes, "_process_scene_assets", assets)
+    return rendered
 
 
 @pytest.fixture
@@ -146,3 +171,11 @@ def _json(**fields) -> ModelResponse:
 def scripted(monkeypatch):
     """Install a Script as the text model: script(calls) -> the Script."""
     return lambda calls: Script(monkeypatch, calls)
+
+
+@pytest.fixture
+def gm_chair(monkeypatch):
+    """A fresh, empty game master's chair (see core/chair.py)."""
+    fresh = chair.Chair("game master")
+    monkeypatch.setattr(chair, "GAME_MASTER", fresh)
+    return fresh

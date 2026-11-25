@@ -51,7 +51,7 @@ async def generate_archetypes(
     logger.info(
         f"Generating {num_archetypes} archetypes for scenario: {scenario_name} (scale={scale})"
     )
-    agent = text_agent(GeneratedArchetypeList)
+    agent = text_agent(GeneratedArchetypeList, role="game master")
 
     # Only the non-spoiler SETTING reaches this player-facing generation — never
     # the plot, quest, villains or secrets from the DM notes.
@@ -140,7 +140,7 @@ async def _generate_hero_lore(
     age: HeroAge = "unspecified",
 ) -> GeneratedCharacter:
     """Generate stats + lore for a single hero fitted to scenario and archetype."""
-    agent = text_agent(GeneratedCharacter)
+    agent = text_agent(GeneratedCharacter, role="game master")
 
     context_section = ""
     # Only the non-spoiler setting reaches hero lore — the backstory is shown to the

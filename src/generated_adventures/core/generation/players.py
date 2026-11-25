@@ -95,7 +95,7 @@ async def decide_move(
         game_log.record(f"AI companion {hero.name}", {"rolled": move})
         return move
 
-    agent = text_agent(PlayerMove, tools)
+    agent = text_agent(PlayerMove, tools, role="player")
     result = await call_with_retries(
         agent.run,
         seat.prompt(player_move_request(hero.name, prompt), tools_note),
@@ -112,7 +112,7 @@ async def decide_move(
 
 async def reply(seat: Seat, speaker: str, message: str) -> str:
     """The hero answers another hero once, with no tools."""
-    agent = text_agent(PlayerReply)
+    agent = text_agent(PlayerReply, role="player")
     result = await call_with_retries(
         agent.run, seat.prompt(player_reply_request(seat.hero.name, speaker, message))
     )

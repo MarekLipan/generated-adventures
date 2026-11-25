@@ -19,6 +19,7 @@ from .components.resume import resume_game
 # Component imports (UI flow steps)
 from .components.scenarios import show_scenarios
 from .components.story_graph import render_story_graph_page
+from .mcp_gm import gm
 from .mcp_seat import seat
 
 # Show INFO logs from the game modules alongside Uvicorn's own output.
@@ -28,18 +29,21 @@ logging.getLogger("google_genai.models").setLevel(logging.WARNING)
 game_log.setup_app_log()
 logger = logging.getLogger(__name__)
 
-# A seat at the table for MCP clients such as Claude: /seat/mcp (see mcp_seat).
+# MCP for agents such as Claude: a seat at the table for a player, /seat/mcp
+# (see mcp_seat), and the game master's chair, /gm/mcp (see mcp_gm).
 seat_app = seat.streamable_http_app()
+gm_app = gm.streamable_http_app()
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    async with seat.session_manager.run():
+    async with seat.session_manager.run(), gm.session_manager.run():
         yield
 
 
 app = FastAPI(lifespan=lifespan)
 app.mount("/seat", seat_app)
+app.mount("/gm", gm_app)
 
 # Mount static files directory for character images
 # Generated media (portraits, scenes, narration). Saved games store URLs under

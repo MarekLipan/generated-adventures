@@ -32,7 +32,7 @@ async def generate_scene_recap(
     Returns:
         RecapResponse containing overall recap text and individual scene summaries
     """
-    agent = text_agent(RecapResponse)
+    agent = text_agent(RecapResponse, role="game master")
 
     logger.info(
         f"Generating recap for game {game_id}, scenes 1-{current_scene_index + 1}"

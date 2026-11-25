@@ -12,6 +12,7 @@ flowchart TD
 
     subgraph web["webapp: NiceGUI UI"]
         UI["components/<br/>scenario picker, hero creation,<br/>adventure, table talk, recap, story map;<br/>mcp_seat: MCP clients at the table"]
+        GMServer["mcp_gm<br/>an agent as game master"]
         Flow["services/game_flow<br/>the UI's entry point into the engine"]
         UI --> Flow
     end
@@ -21,6 +22,7 @@ flowchart TD
         Gen["generation/<br/>scenarios, characters, scenes, actions,<br/>players, gm, recap"]
         Helpers["prompts, character_updates, names"]
         LLM["llm<br/>pydantic-ai agents, retries"]
+        Chair["chair<br/>the game master's chair"]
         Media["media<br/>images and narration"]
         Store["persistence<br/>saves as JSON"]
         Img["image_backends, flux3_backend<br/>FLUX 3 Klein, Gemini, HTTP"]
@@ -29,6 +31,7 @@ flowchart TD
         Game --> Store
         Gen --> Helpers
         Gen --> LLM
+        LLM -->|"game master's jobs,<br/>while an agent sits"| Chair
         Gen --> Media
         Media --> Img
         Media --> TTS
@@ -36,6 +39,8 @@ flowchart TD
 
     Flow --> Game
     Flow --> Gen
+    GMServer --> Flow
+    Agent["an MCP client,<br/>such as Claude"] --> GMServer
     LLM --> TextAPI[("Gemini API or an<br/>OpenAI-compatible server")]
     Img -.->|IMAGE_PROVIDER=http| Server["image_server<br/>local image server"]
     Store --> Saves[("data/games")]
@@ -230,7 +235,8 @@ All code lives in `src/generated_adventures/`.
 | `core/character_updates.py` | Applies a scene's health, stat, skill and inventory changes to the party. |
 | `core/knowledge/` | The story knowledge graph: ontology, timed facts, plot rules and checks, graph-first scenario plots, WORLD STATE and the action check, and what the debug graph viewer and the story map draw. See [knowledge-graph.md](knowledge-graph.md). |
 | `core/names.py` | Tolerant name matching, since LLMs don't always spell names the same way. |
-| `core/llm.py` | The text model (Gemini or an OpenAI-compatible server) and the retry policy: replies are capped in length and time, a busy API is retried with backoff (then `ModelUnavailableError`, naming the model and HTTP status), and an unusable reply is asked again from scratch (then `GenerationError`). The UI's error panel says which of the two happened. Every call goes through `LoggedModel`. |
+| `core/llm.py` | The text model (Gemini or an OpenAI-compatible server) and the retry policy: replies are capped in length and time, a busy API is retried with backoff (then `ModelUnavailableError`, naming the model and HTTP status), and an unusable reply is asked again from scratch (then `GenerationError`). The UI's error panel says which of the two happened. Every call goes through `LoggedModel`, and names its role: the game master's, or a player's (an AI companion's), which never reaches the chair. |
+| `core/chair.py` | The game master's chair. While an agent sits in it, every game master's job (the adventure, reading actions, scenes, answers at the table, recaps) waits here for the agent instead of going to the model: the same prompt, the same reply schema, the same checks after. A job's tools (the dice) run here when the agent calls them. An agent that doesn't come back for five minutes has left; its unfinished job fails and the model takes the next. |
 | `core/game_log.py` | The game log: every text-model prompt and reply, image request and final image prompt, and player action, per game in `data/logs/games/<game_id>.log`. The process log goes to `data/logs/app.log`. |
 | `core/media.py` | Shared image and voice model instances, media folders, scene and portrait rendering. |
 | `core/image_backends.py` | The image backend interface and `SceneSubject` (who is in frame, doing what, where, with which reference), Gemini, and the HTTP client for `image_server`. |
@@ -239,6 +245,7 @@ All code lives in `src/generated_adventures/`.
 | `core/persistence.py`, `core/models.py`, `core/config.py` | JSON saves, the pydantic data models, and settings from `.env`. |
 | `image_server.py` | Optional local image server that keeps the image model loaded, on this machine or another one on your network. |
 | `webapp/mcp_seat.py` | A seat at the table: MCP over HTTP at `/seat/mcp`, inside the web app so it shares live games with the browser. An MCP client plays the people's heroes with what a player sees (scene, table talk, story map, sheets); it has no tool for the plot. Turns go through `game_flow`, which plays each scene's turn only once. |
+| `webapp/mcp_gm.py` | The game master's chair over MCP: HTTP at `/gm/mcp`, inside the web app because the jobs wait in the engine's memory. Four tools: `next_job`, `use_tool`, `answer`, `leave_chair`. It shows the plot, so it is a different server from the seat. |
 | `mcp_desk.py` | The GM's desk: a read-only MCP server (stdio, registered in `.mcp.json`) that lets an AI assistant debug games and eval runs: a scene's full record, the story graph at any scene, the model calls of a turn, eval results. Text only, never pictures. |
 | `mcp_refusals.py` | Lets an agent read why an MCP tool refused (an unknown game, a turn already played): mcp hides the message of any other exception. |
 

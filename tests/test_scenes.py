@@ -5,9 +5,6 @@ writes nothing to disk. The bookkeeping in between (character changes, location
 and subject resolution, scene assembly) runs for real.
 """
 
-import pathlib
-
-import pytest
 from pydantic_ai.messages import ModelResponse, TextPart
 
 from generated_adventures.core.generation import scenes
@@ -16,29 +13,6 @@ from generated_adventures.core.models import (
     GeneratedScene,
     PromptType,
 )
-
-
-@pytest.fixture
-def no_rendering(monkeypatch):
-    """Stub image, narration and asset-portrait rendering; record what was rendered."""
-    rendered = {}
-
-    def image(generator, game_id, scene_id, *args):
-        rendered["image"] = (game_id, scene_id)
-        return pathlib.Path(f"scene_{scene_id:03d}.png")
-
-    async def voiceover(game_id, scene_id, *args):
-        rendered["voice"] = (game_id, scene_id)
-        return pathlib.Path(f"scene_{scene_id:03d}.wav")
-
-    def assets(game_id, scene_id, present, existing, generator, art_style):
-        return existing, []
-
-    monkeypatch.setattr(scenes, "shared_image_generator", lambda: object())
-    monkeypatch.setattr(scenes, "generate_scene_image_sync", image)
-    monkeypatch.setattr(scenes, "generate_scene_voiceover", voiceover)
-    monkeypatch.setattr(scenes, "_process_scene_assets", assets)
-    return rendered
 
 
 def _reply(scene: GeneratedScene):

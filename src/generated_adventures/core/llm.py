@@ -1,10 +1,11 @@
-"""The text model (Gemini or an OpenAI-compatible server) and API retry policy."""
+"""The text model (Gemini or an OpenAI-compatible server), the game master's chair,
+and the API retry policy."""
 
 import asyncio
 import logging
 import time
 from collections.abc import Callable, Sequence
-from typing import Any
+from typing import Any, Literal
 
 from pydantic_ai import Agent, NativeOutput, Tool
 from pydantic_ai.exceptions import ModelHTTPError, UnexpectedModelBehavior
@@ -15,7 +16,7 @@ from pydantic_ai.models.wrapper import WrapperModel
 from pydantic_ai.providers.google import GoogleProvider
 from pydantic_ai.settings import ModelSettings
 
-from . import game_log
+from . import chair, game_log
 from .config import settings
 
 logger = logging.getLogger(__name__)
@@ -49,8 +50,16 @@ def get_text_model():
     )
 
 
-def text_agent(output_type, tools: Sequence[Callable | Tool] = ()):
-    """Build a text Agent using the configured model with NATIVE structured output.
+# Whose job a text call is. The game master knows the plot; a player (an AI
+# companion) never does, so a player's call never reaches the game master's chair.
+Role = Literal["game master", "player"]
+
+
+def text_agent(output_type, tools: Sequence[Callable | Tool] = (), *, role: Role):
+    """Build a text Agent with NATIVE structured output for one role's job.
+
+    The game master's jobs go to the agent in the game master's chair while one
+    sits there (see core/chair.py), and to the configured model otherwise.
 
     The reply is the provider's native JSON-schema response (NativeOutput), not an
     output tool, so the final answer works the same way on every backend. ``tools``
@@ -60,8 +69,13 @@ def text_agent(output_type, tools: Sequence[Callable | Tool] = ()):
     Replies are capped at MAX_OUTPUT_TOKENS, and an invalid reply is not sent back
     for correction: call_with_retries asks again from scratch instead.
     """
+    if role == "game master" and chair.GAME_MASTER.occupied():
+        # An agent takes as long as it needs; the chair notices if it leaves.
+        model = LoggedModel(chair.GAME_MASTER.model(output_type, tools), timeout=None)
+    else:
+        model = LoggedModel(get_text_model(), timeout=REQUEST_TIMEOUT)
     return Agent(
-        model=LoggedModel(get_text_model()),
+        model=model,
         output_type=NativeOutput(output_type),
         tools=list(tools),
         model_settings=ModelSettings(max_tokens=MAX_OUTPUT_TOKENS),
@@ -70,11 +84,16 @@ def text_agent(output_type, tools: Sequence[Callable | Tool] = ()):
 
 
 class LoggedModel(WrapperModel):
-    """Writes every request and reply of the wrapped model to the game log.
+    """Writes every request and reply of the wrapped model to the game log, and
+    cuts off a request that takes longer than ``timeout`` seconds.
 
     Wrapping the model rather than the agent catches every call, including
     pydantic-ai's own validation retries and our plot fix-up follow-ups.
     """
+
+    def __init__(self, wrapped, timeout: float | None):
+        super().__init__(wrapped)
+        self.timeout = timeout
 
     async def request(
         self,
@@ -89,8 +108,11 @@ class LoggedModel(WrapperModel):
         sections = _render_request(messages)
         started = time.monotonic()
         try:
-            response = await self.wrapped.request(
-                messages, model_settings, model_request_parameters
+            response = await asyncio.wait_for(
+                self.wrapped.request(
+                    messages, model_settings, model_request_parameters
+                ),
+                self.timeout,
             )
         except Exception as e:
             sections["error"] = f"{type(e).__name__}: {e}"
@@ -153,8 +175,8 @@ RETRY_BACKOFF = 2
 # ask again at once. A fresh request does better than sending the broken reply
 # back for correction.
 MAX_ATTEMPTS = 3
-# Per attempt. A scene takes under 10 s and a capped runaway reply about 35 s, but
-# a request can also stall for minutes with nothing coming back.
+# Per model request. A scene takes under 10 s and a capped runaway reply about
+# 35 s, but a request can also stall for minutes with nothing coming back.
 REQUEST_TIMEOUT = 90  # seconds
 
 
@@ -169,14 +191,14 @@ class ModelUnavailableError(RuntimeError):
 
 async def call_with_retries(func: Callable, *args, **kwargs) -> Any:
     """Call an agent, retrying a busy API and asking again after an unusable reply
-    or a request that took longer than REQUEST_TIMEOUT."""
+    or a request that took longer than REQUEST_TIMEOUT (see LoggedModel)."""
     delay = RETRY_DELAY
     busy = 0
     unusable = 0
     started = time.monotonic()
     while True:
         try:
-            return await asyncio.wait_for(func(*args, **kwargs), REQUEST_TIMEOUT)
+            return await func(*args, **kwargs)
         except ModelHTTPError as e:
             status = e.status_code
             if status not in BUSY_STATUSES:
@@ -203,7 +225,7 @@ async def call_with_retries(func: Callable, *args, **kwargs) -> Any:
                 if isinstance(e, TimeoutError)
                 else str(e)
             )
-            # A cancelled call never reaches LoggedModel, so say so here.
+            # LoggedModel logged the request; this says what happens next.
             game_log.record(
                 "Text model: no usable reply",
                 {"attempt": f"{unusable} of {MAX_ATTEMPTS}", "problem": problem},

@@ -25,7 +25,7 @@ async def answer_question(
     world_state: str,
     table_talk: list[TableTalk],
 ) -> str:
-    agent = text_agent(GMAnswer)
+    agent = text_agent(GMAnswer, role="game master")
     result = await call_with_retries(
         agent.run,
         build_gm_answer_prompt(

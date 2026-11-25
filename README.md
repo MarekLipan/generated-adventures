@@ -48,6 +48,10 @@ keeps the face and gear from their portrait.*
 - **A seat for Claude:** play a hero from Claude, or any MCP client, while the
   game runs. It sees what a player sees and nothing more: there is no tool for
   the plot.
+- **Claude as game master:** an agent can take the game master's chair and run
+  the whole game: prepare the adventure, write every scene, roll its dice and
+  answer the players. The game holds it to the same plot rules as the built-in
+  game master, so with no AI companions it needs no Gemini key.
 
 ## How it works
 
@@ -62,7 +66,8 @@ checked against it, and code checks what the LLM reports (clues found, secrets
 revealed, deaths) before applying it. See
 [docs/knowledge-graph.md](docs/knowledge-graph.md).
 
-Text comes from Gemini (or any OpenAI-compatible server, such as Ollama). Images
+Text comes from Gemini (or any OpenAI-compatible server, such as Ollama), or the
+game master's part from an agent in the game master's chair. Images
 come from FLUX 3 Image Klein running locally, or from Gemini. The LLM frames each
 illustration by picking a shot type (a looming threat, over the shoulder, a clash,
 ...) that places each character, so a foe can loom in the foreground while the
@@ -134,6 +139,22 @@ http://127.0.0.1:8000/seat/mcp`. The seat plays the people's heroes: it looks at
 the table, may ask the game master a question or talk to an AI companion, and
 takes the turn. AI companions still play their own heroes, dice are rolled by
 the game, and a turn can only be played once, from the browser or the seat.
+
+**Claude as game master.** The game master's chair is at
+`http://127.0.0.1:8000/gm/mcp`:
+
+```bash
+claude mcp add --transport http adventures-gm http://127.0.0.1:8000/gm/mcp
+```
+
+Then ask Claude to take the game master's chair and keep it. While it keeps
+coming back for work, every game master's job goes to it: it gets the prompt the
+built-in game master would, answers with the same structured reply, and the game
+checks that reply the same way, sending back a scene that breaks the plot rules.
+When it leaves, or stops answering for five minutes, the configured model takes
+over. AI companions never use the chair: they are players and must not know the
+plot. Use a different Claude session for the game master's chair and the seat at
+the table, so the players' side doesn't see the plot.
 
 ## Performance
 
