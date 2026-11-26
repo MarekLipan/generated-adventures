@@ -143,34 +143,36 @@ done, its player chooses from the archetypes left, and the game master writes
 the hero. At a table without people, every hero is chosen by its player; the
 page follows them until the party is ready.
 
-**A hero's seat** is at `http://127.0.0.1:8000/seat/mcp`:
+Start each agent with Claude Code, in a terminal of its own:
 
 ```bash
-claude mcp add --transport http adventures-seat http://127.0.0.1:8000/seat/mcp
+uv run python scripts/agent.py gm      # the game master: start it first
+uv run python scripts/agent.py hero    # once for each agent's hero
 ```
 
-Ask Claude to sit down at a table and play its hero. Where an agent's hero is
-still to be chosen, it chooses one first, and sits in its seat once the game
-master has written it. Then it looks at the table,
-may ask the game master a question or talk to another hero, and takes its
-turn. The turn is played once every hero has moved, wherever each move came
+Each session starts in its own folder outside the project, with no built-in
+tools (no files, shell or web) and no MCP server but its role's, so it can't
+read the plot in the saves and logs, and a hero never gets the game master's
+chair. It's asked to take its role at once. `--model` picks the model (by
+default Opus for the game master, Sonnet for a hero), and `--url` an app on
+another machine. Any other MCP client sits down at the URLs below; its
+guardrails are its own.
+
+**A hero's seat** is at `http://127.0.0.1:8000/seat/mcp`. Where an agent's hero
+is still to be chosen, the agent chooses one first, and sits in its seat once
+the game master has written it. Then it looks at the table, may ask the game
+master a question or talk to another hero, and takes its turn. The turn is played once every hero has moved, wherever each move came
 from; dice are rolled by the game. An agent's word to a person or another agent
 doesn't wait for the answer: it shows at the table when it comes. One agent
 holds a seat at a time, and leaves it after five minutes away.
 
-**The game master's chair** is at `http://127.0.0.1:8000/gm/mcp`:
-
-```bash
-claude mcp add --transport http adventures-gm http://127.0.0.1:8000/gm/mcp
-```
-
-Ask Claude to take the game master's chair and keep it. Every game master's job
-of the game waits there for it: the prompt the built-in game master would get,
-to answer with the same structured reply, which the game checks the same way,
-sending back a scene that breaks the plot rules. A job the agent leaves
-untouched for five minutes goes to the next agent that asks. Keep the game
-master and the heroes in different sessions, so the players' side doesn't see
-the plot.
+**The game master's chair** is at `http://127.0.0.1:8000/gm/mcp`. Every game
+master's job of the game waits there for it: the prompt the built-in game
+master would get, to answer with the same structured reply, which the game
+checks the same way, sending back a scene that breaks the plot rules. A job the
+agent leaves untouched for five minutes goes to the next agent that asks. Keep
+the game master and the heroes in different sessions, so the players' side
+doesn't see the plot.
 
 For Claude Desktop, add a server that runs `npx mcp-remote <url>`. A page left
 open on the game follows the agents as they play.
@@ -215,7 +217,8 @@ src/generated_adventures/
   image_server.py    optional local image server
   mcp_desk.py        the GM's desk: MCP tools for debugging games and eval runs
 tests/
-scripts/             benchmark_images.py; eval_*.py: the LLM evaluation
+scripts/             agent.py: a guarded Claude session for a role; benchmark_images.py;
+                     eval_*.py: the LLM evaluation
 docs/
 ```
 
