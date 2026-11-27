@@ -89,8 +89,8 @@ ART_STYLE_OPTIONS = [
 
 def _seat_heading(game_state, seat: int, verb: str) -> tuple[str, str]:
     """The heading and intro for a seat: the people's heroes first, then AI
-    companions, then the heroes outside agents play."""
-    kind = game_state.played_by_at(seat)
+    companions, then Claude's heroes, then the heroes outside agents play."""
+    kind, n, of = game_state.seat_kind(seat)
     if kind == "person":
         return (
             f"⚔️ {verb} Your Hero — Player {seat} of {game_state.players}",
@@ -98,17 +98,21 @@ def _seat_heading(game_state, seat: int, verb: str) -> tuple[str, str]:
             "then choose an archetype that fits the adventure.",
         )
     if kind == "ai":
-        companion = seat - game_state.players
         return (
-            f"🤖 {verb} an AI Companion — {companion} of {game_state.ai_companions}",
+            f"🤖 {verb} an AI Companion — {n} of {of}",
             "Choose a hero for the game's AI player. It plays like a person at "
             "the table: it knows only what your party has seen.",
         )
-    agent = seat - game_state.players - game_state.ai_companions
+    if kind == "claude":
+        return (
+            f"🧠 {verb} a Hero for Claude — {n} of {of}",
+            "Choose a hero for Claude to play. The game calls Claude in whenever "
+            "the hero has something to do; it knows only what your party has seen.",
+        )
     return (
-        f"🪑 {verb} an Agent's Hero — {agent} of {game_state.agent_heroes}",
-        "Choose a hero for an outside agent, such as Claude, to play from its "
-        "seat at the table (/seat/mcp). It sees only what your party has seen.",
+        f"🪑 {verb} an Agent's Hero — {n} of {of}",
+        "Choose a hero for an outside agent to play from its seat at the table "
+        "(/seat/mcp). It sees only what your party has seen.",
     )
 
 
@@ -304,7 +308,10 @@ async def create_hero_for_player(main_container, game_id: str, seat: int):
 
 def _let_them_choose_card(main_container, game_id: str, seat: int, played_by: str):
     """For a seat a person doesn't play: leave the choice to its player."""
-    who = "the AI player" if played_by == "ai" else "the agent who sits down here"
+    who = {
+        "ai": "the AI player",
+        "claude": "Claude",
+    }.get(played_by, "the agent who sits down here")
 
     async def let_them_choose():
         game_flow.let_choose(game_id, seat)
@@ -536,6 +543,10 @@ def _seat_row(main_container, game_id: str, game_state, status):
             return
         if status.state == "failed":
             ui.label(f"⚠️ {status.text}").classes("text-sm fantasy-accent-red")
+        elif status.played_by == "claude":
+            with ui.row().classes("items-center gap-2"):
+                ui.spinner(size="sm")
+                ui.label("Claude is choosing...").classes("text-sm")
         else:
             ui.label(
                 "Waiting for an agent to sit down at /seat/mcp and choose."
@@ -559,8 +570,8 @@ def _seat_row(main_container, game_id: str, game_state, status):
 
 def _seat_label(game_state, seat: int) -> str:
     """A seat a person doesn't play, as the choosing panel names it."""
-    if game_state.played_by_at(seat) == "ai":
-        n = seat - game_state.players
-        return f"🤖 AI Companion {n} of {game_state.ai_companions}"
-    n = seat - game_state.players - game_state.ai_companions
-    return f"🪑 Agent's Hero {n} of {game_state.agent_heroes}"
+    kind, n, of = game_state.seat_kind(seat)
+    label = {"ai": "🤖 AI Companion", "claude": "🧠 Claude's Hero"}.get(
+        kind, "🪑 Agent's Hero"
+    )
+    return f"{label} {n} of {of}"

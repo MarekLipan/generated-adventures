@@ -52,6 +52,10 @@ def render_character_cards(characters, game_id: str = None):
                         ui.label(archetype).classes("text-xs fantasy-text-muted -mt-1")
                     if character.played_by == "ai":
                         ui.label("🤖 AI companion").classes("text-xs fantasy-text-gold")
+                    elif character.played_by == "claude":
+                        ui.label("🧠 Played by Claude").classes(
+                            "text-xs fantasy-text-gold"
+                        )
                     elif character.played_by == "agent":
                         ui.label("🪑 Played by an agent").classes(
                             "text-xs fantasy-text-gold"

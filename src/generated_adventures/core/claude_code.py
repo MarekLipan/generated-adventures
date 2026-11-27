@@ -18,9 +18,9 @@ signs in as you do when you run ``claude`` yourself.
 
 import asyncio
 import json
-import os
 import shutil
 import subprocess
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -29,8 +29,10 @@ from . import game_log
 FOLDERS = Path.home() / ".generated-adventures" / "agents"
 # A run that takes longer than this is stopped.
 RUN_TIMEOUT = 900  # seconds
-# A job's prompt, a whole scene's, is one tool result: let it through whole.
-MAX_MCP_OUTPUT_TOKENS = "100000"
+
+
+class ConversationGone(RuntimeError):
+    """The conversation to resume isn't there (Claude Code deletes old ones)."""
 
 
 @dataclass(frozen=True)
@@ -40,12 +42,21 @@ class Role:
     model: str
 
 
-async def run(role: Role, prompt: str, conversation: str, resume: bool) -> str:
+async def run(
+    role: Role,
+    prompt: str,
+    conversation: str,
+    resume: bool,
+    headers: dict[str, str] | None = None,
+) -> str:
     """Summon Claude to ``role`` with ``prompt``, in a new conversation with the
     id ``conversation`` or resuming it; returns what it said when it stopped.
+    ``headers`` go with its every request to the role's server: a hero's seat
+    knows its run by them.
 
     Raises RuntimeError when Claude Code isn't installed, fails or takes too
-    long. Cancelling the call stops the run.
+    long, and ConversationGone when the conversation to resume isn't there.
+    Cancelling the call stops the run.
     """
     claude = shutil.which("claude")
     if claude is None:
@@ -55,9 +66,12 @@ async def run(role: Role, prompt: str, conversation: str, resume: bool) -> str:
         )
     folder = FOLDERS / role.name
     folder.mkdir(parents=True, exist_ok=True)
-    config = folder / "mcp.json"
-    servers = {role.name: {"type": "http", "url": role.url}}
-    config.write_text(json.dumps({"mcpServers": servers}), encoding="utf-8")
+    # One file per run: several heroes' runs may start at once.
+    config = folder / f"mcp-{uuid.uuid4().hex}.json"
+    server: dict[str, object] = {"type": "http", "url": role.url}
+    if headers:
+        server["headers"] = headers
+    config.write_text(json.dumps({"mcpServers": {role.name: server}}), encoding="utf-8")
     command = [
         claude,
         "-p",
@@ -86,7 +100,6 @@ async def run(role: Role, prompt: str, conversation: str, resume: bool) -> str:
         stderr=subprocess.PIPE,
         text=True,
         encoding="utf-8",
-        env=os.environ | {"MAX_MCP_OUTPUT_TOKENS": MAX_MCP_OUTPUT_TOKENS},
     )
     try:
         out, err = await asyncio.to_thread(process.communicate, timeout=RUN_TIMEOUT)
@@ -97,6 +110,10 @@ async def run(role: Role, prompt: str, conversation: str, resume: bool) -> str:
     except asyncio.CancelledError:
         process.kill()
         raise
+    finally:
+        config.unlink(missing_ok=True)
+    if resume and "No conversation found" in err:
+        raise ConversationGone(err.strip())
     return _report(role, conversation, process.returncode, out, err)
 
 

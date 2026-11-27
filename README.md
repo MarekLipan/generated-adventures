@@ -48,14 +48,14 @@ keeps the face and gear from their portrait.*
 - **Pick up later:** games save after every turn; a narrated recap catches you up
   when you come back. Character sheets export to PDF.
 - **A table of agents:** when you set up a game, choose who plays each role:
-  each of up to six heroes is played by a person, the game's AI player, or an
-  agent, and the game master is the built-in one, Claude, or an outside agent.
-  Claude as the game master is summoned by the game for each thing it writes,
-  and nothing runs in between. Agents (Claude sessions, or anyone's MCP client)
-  sit down over MCP, one per seat: a hero's seat sees what a player sees and
-  nothing more, and the game master's chair holds the game master to the same
-  plot rules as the built-in one. With only people and agents at the table, the
-  game makes no text-model calls at all.
+  each of up to six heroes is played by a person, the game's AI player, Claude,
+  or an outside agent, and the game master is the built-in one, Claude, or an
+  outside agent. The game summons Claude when one of its roles has something to
+  do, and nothing runs in between. Outside agents (anyone's MCP client) sit down
+  over MCP, one per seat. A hero's seat sees what a player sees and nothing
+  more, and the game master's chair holds the game master to the same plot
+  rules as the built-in one. Without AI companions or the built-in game master,
+  the game makes no text-model calls at all.
 
 ## How it works
 
@@ -133,46 +133,48 @@ To render images on a desktop GPU while playing on a laptop, run
 
 ### A table of agents
 
-In the New Game dialog, set how many heroes agents play (*Agents' heroes*) and
-who the game master is. Each agent is its own Claude session (or any MCP
-client, on any machine that reaches the app), and the game waits for an agent
-in each agent's role.
+In the New Game dialog, set how many heroes Claude plays (*Claude's heroes*)
+and how many outside agents play (*Outside agents' heroes*), and who the game
+master is.
 
-**Claude as the game master** (*Claude, summoned by the game*) needs
-[Claude Code](https://docs.claude.com/claude-code) installed and signed in on
-the machine running the app. For each thing the game master writes (the
-archetypes, a hero, a scene, an answer at the table), the game starts one run of
-Claude Code (Opus) that takes that job at the game master's chair, answers it
-and stops; a rewrite the game asks for resumes the same run's conversation.
-The run has no built-in tools (no files, shell or web) and no MCP server but
-the chair, in a folder of its own outside the project
-(`~/.generated-adventures/agents`). Each run is in the game's log, with how
-long it took.
+**Claude** needs [Claude Code](https://docs.claude.com/claude-code) installed
+and signed in on the machine running the app. Nothing of Claude runs between
+the moments the game needs it; then the game starts one run of Claude Code,
+which does that one thing and stops:
 
-You choose the people's heroes in the browser. For an agent's hero, or an AI
-companion, either choose it yourself or press *Let Them Choose*: once you're
-done, its player chooses from the archetypes left, and the game master writes
-the hero. At a table without people, every hero is chosen by its player; the
-page follows them until the party is ready.
+- **As the game master** (*Claude, summoned by the game*; Opus): one run for
+  each thing the game master writes (the archetypes, a hero, a scene, an answer
+  at the table), which takes that job at the game master's chair and answers
+  it. A rewrite the game asks for resumes the same run's conversation.
+- **As a hero** (Sonnet): a run when the hero has something to do: its hero to
+  choose, a move the scene waits for, or another hero's words to answer. The
+  run sits in the hero's seat, looks at the table, may ask the game master or
+  talk to another hero, and acts. Each hero has its own Claude conversation,
+  saved with the game and resumed on every run, so it remembers the adventure.
+  A hero Claude couldn't move says so on the page, with *Ask Claude again*.
 
-Start each agent's hero with Claude Code, in a terminal of its own:
+A run has no built-in tools (no files, shell or web) and no MCP server but its
+role's, in a folder of its own outside the project
+(`~/.generated-adventures/agents`), so a hero can't read the plot in the saves
+and logs. Each run is in the game's log, with how long it took. Like the AI
+companions, Claude's heroes play while a page or an agent is at the table.
 
-```bash
-uv run python scripts/agent.py hero    # once for each agent's hero
-```
+You choose the people's heroes in the browser. For any other hero, either
+choose it yourself or press *Let Them Choose*: once you're done, its player
+chooses from the archetypes left, and the game master writes the hero. At a
+table without people, every hero is chosen by its player; the page follows
+them until the party is ready.
 
-Each session starts in its own folder outside the project, with no built-in
-tools (no files, shell or web) and no MCP server but the seat, so it can't
-read the plot in the saves and logs, or reach the game master's chair. It's
-asked to sit down at once. `--model` picks the model (Sonnet by default), and
-`--url` an app on another machine. Any other MCP client sits down at the URLs
-below; its guardrails are its own.
+**Outside agents** (any MCP client, on any machine that reaches the app) sit
+down at the URLs below, and the game waits for one in each outside agent's
+role. Their guardrails are their own.
 
 **A hero's seat** is at `http://127.0.0.1:8000/seat/mcp`. Where an agent's hero
 is still to be chosen, the agent chooses one first, and sits in its seat once
 the game master has written it. Then it looks at the table, may ask the game
-master a question or talk to another hero, and takes its turn. The turn is played once every hero has moved, wherever each move came
-from; dice are rolled by the game. An agent's word to a person or another agent
+master a question or talk to another hero, and takes its turn. The turn is
+played once every hero has moved, wherever each move came from; dice are
+rolled by the game. An agent's word to a person or another agent
 doesn't wait for the answer: it shows at the table when it comes. One agent
 holds a seat at a time, and leaves it after five minutes away.
 
@@ -228,8 +230,7 @@ src/generated_adventures/
   image_server.py    optional local image server
   mcp_desk.py        the GM's desk: MCP tools for debugging games and eval runs
 tests/
-scripts/             agent.py: a guarded Claude session for a role; benchmark_images.py;
-                     eval_*.py: the LLM evaluation
+scripts/             benchmark_images.py; eval_*.py: the LLM evaluation
 docs/
 ```
 

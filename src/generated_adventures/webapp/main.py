@@ -39,11 +39,14 @@ MCP_HOST = os.environ.get("ADVENTURES_HOST", "127.0.0.1")
 seat_app = seat.streamable_http_app(host=MCP_HOST)
 gm_app = gm.streamable_http_app(host=MCP_HOST)
 
-# Claude, summoned by the game for each of its game master's jobs, takes it at
-# the chair on this machine.
+# Claude, summoned by the game, reaches the chair and the seats on this machine:
+# for each of its game master's jobs, and whenever a hero it plays is needed.
 _HERE = "127.0.0.1" if MCP_HOST in ("0.0.0.0", "::") else MCP_HOST
 APP_URL = f"http://{_HERE}:{os.environ.get('ADVENTURES_PORT', '8000')}"
 GM_ROLE = claude_code.Role("adventures-gm", f"{APP_URL}/gm/mcp", model="opus")
+game_flow.claude_role = claude_code.Role(
+    "adventures-seat", f"{APP_URL}/seat/mcp", model="sonnet"
+)
 
 
 async def _summon_game_master(prompt: str, conversation: str, resume: bool) -> str:
@@ -148,11 +151,17 @@ def main_page():
             companions_input = ui.number(
                 label="AI companions", value=0, min=0, max=MAX_HEROES
             ).tooltip("Heroes played by the game's own AI player")
-            agents_input = ui.number(
-                label="Agents' heroes", value=0, min=0, max=MAX_HEROES
+            claude_input = ui.number(
+                label="Claude's heroes", value=0, min=0, max=MAX_HEROES
             ).tooltip(
-                "Heroes played by outside agents, such as Claude, each from its "
-                "seat at the table (/seat/mcp)"
+                "Heroes Claude plays: the game starts Claude Code whenever one of "
+                "them has something to do"
+            )
+            agents_input = ui.number(
+                label="Outside agents' heroes", value=0, min=0, max=MAX_HEROES
+            ).tooltip(
+                "Heroes played by outside agents, each from its seat at the table "
+                "(/seat/mcp); the game waits for them"
             )
             gm_input = ui.select(
                 {
@@ -169,7 +178,7 @@ def main_page():
             )
 
             def start(_e=None):
-                fields = (players_input, companions_input, agents_input)
+                fields = (players_input, companions_input, claude_input, agents_input)
                 counts = [int(i.value or 0) for i in fields]
                 if not 1 <= sum(counts) <= MAX_HEROES:
                     ui.notify(
@@ -185,8 +194,10 @@ def main_page():
 
         seats = await dialog
         if seats:
-            people, companions, agents, game_master = seats
-            game_id = game_flow.create_new_game(people, companions, agents, game_master)
+            people, companions, claude, agents, game_master = seats
+            game_id = game_flow.create_new_game(
+                people, companions, agents, game_master, claude
+            )
             await show_scenarios(main_container, game_id)
 
     async def load_game_dialog():

@@ -18,8 +18,9 @@ PromptTypeEnum = Literal["dialogue", "action", "dice_check", "party_choice"]
 DiceType = Literal["d6", "d10"]
 HeroAge = Literal["young", "adult", "middle-aged", "older", "unspecified"]
 # Who plays a hero: a person in the browser, the game's own AI player (the text
-# model), or an outside agent at the hero's seat over MCP.
-PlayedBy = Literal["person", "ai", "agent"]
+# model), Claude summoned by the game when the hero is needed, or an outside
+# agent at the hero's seat over MCP.
+PlayedBy = Literal["person", "ai", "claude", "agent"]
 # Who runs the game: the game's own game master (the text model), Claude
 # summoned by the game for each job, or an outside agent in the game master's
 # chair over MCP.
@@ -284,7 +285,13 @@ class Character(BaseModel):
     played_by: PlayedBy = Field(
         "person",
         description="Who plays this hero: a person, the game's AI player (an AI "
-        "companion) or an outside agent at the hero's seat",
+        "companion), Claude summoned by the game, or an outside agent at the "
+        "hero's seat",
+    )
+    conversation: str | None = Field(
+        None,
+        description="For a hero Claude plays: its Claude Code conversation, "
+        "resumed each time the game summons it",
     )
     gm_questions: int = Field(
         2,
@@ -492,6 +499,9 @@ class Game(BaseModel):
     ai_companions: int = Field(
         0, ge=0, description="Heroes played by the game's AI player, created next"
     )
+    claude_heroes: int = Field(
+        0, ge=0, description="Heroes Claude plays, summoned by the game, created next"
+    )
     agent_heroes: int = Field(
         0, ge=0, description="Heroes played by outside agents over MCP, created last"
     )
@@ -533,16 +543,30 @@ class Game(BaseModel):
     @property
     def heroes(self) -> int:
         """How many heroes the party has, whoever plays them."""
-        return self.players + self.ai_companions + self.agent_heroes
+        return sum(n for _, n in self._seats())
 
     def played_by_at(self, seat: int) -> PlayedBy:
         """Who plays the hero created at ``seat`` (from 1): people's heroes come
-        first, then AI companions, then agents' heroes."""
-        if seat <= self.players:
-            return "person"
-        if seat <= self.players + self.ai_companions:
-            return "ai"
-        return "agent"
+        first, then AI companions, then Claude's heroes, then outside agents'."""
+        return self.seat_kind(seat)[0]
+
+    def seat_kind(self, seat: int) -> tuple[PlayedBy, int, int]:
+        """Who plays ``seat``, which of theirs it is (from 1), and how many they
+        play: ("ai", 2, 3) is the second of three AI companions."""
+        before = 0
+        for kind, count in self._seats():
+            if seat <= before + count:
+                return kind, seat - before, count
+            before += count
+        return "agent", seat - before, 0
+
+    def _seats(self) -> list[tuple[PlayedBy, int]]:
+        return [
+            ("person", self.players),
+            ("ai", self.ai_companions),
+            ("claude", self.claude_heroes),
+            ("agent", self.agent_heroes),
+        ]
 
 
 class GeneratedScenarioTemplate(BaseModel):

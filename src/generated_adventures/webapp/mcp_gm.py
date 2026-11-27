@@ -16,6 +16,7 @@ the engine's memory. Text only: no job carries a picture or a photo.
 from mcp.server.mcpserver import MCPServer
 from mcp.types import ToolAnnotations
 
+from generated_adventures.mcp_pages import page
 from generated_adventures.mcp_refusals import refusals
 from generated_adventures.webapp.services import game_flow
 
@@ -26,7 +27,8 @@ gm = MCPServer(
         "You are the game master of a tabletop adventure that people play in a "
         "browser. Call next_job, and keep calling it while the game goes on; "
         "a job you leave untouched for five minutes goes to the next agent. "
-        "(Summoned for one job, take that one, answer it and stop.) "
+        "(Summoned for one job, take that one, answer it and stop.) A long job "
+        "comes in parts: read them all with next_job(job=..., part=...). "
         "Each job is one thing the "
         "game master writes (an adventure, a scene, an answer to a player, a "
         "recap) with its prompt and the JSON schema of the reply. Follow the "
@@ -43,15 +45,22 @@ WORK = ToolAnnotations(read_only_hint=False, open_world_hint=False)
 @gm.tool(annotations=WORK)
 @refusals
 async def next_job(
-    game_id: str | None = None, wait_seconds: int = 30, job: int = 0
+    game_id: str | None = None, wait_seconds: int = 30, job: int = 0, part: int = 1
 ) -> str:
     """Take the next job of any game an agent runs, or of game_id only, waiting
     up to wait_seconds (30 at most) for one; or take job, the one you were
-    summoned for."""
-    taken = await game_flow.gm_chair().next_job(game_id, wait_seconds, job)
-    if taken is None:
-        return "No job yet: the players are thinking. Call next_job again."
-    return taken.brief()
+    summoned for. A long job comes in parts: with job and part, read part
+    number part of a job you took."""
+    if part > 1:
+        if not job:
+            raise ValueError("Give the job whose part you want")
+        brief = game_flow.gm_chair().brief(job)
+    else:
+        taken = await game_flow.gm_chair().next_job(game_id, wait_seconds, job)
+        if taken is None:
+            return "No job yet: the players are thinking. Call next_job again."
+        job, brief = taken.id, taken.brief()
+    return page(brief, part, f"next_job(job={job}, part={{part}})")
 
 
 @gm.tool(annotations=WORK)

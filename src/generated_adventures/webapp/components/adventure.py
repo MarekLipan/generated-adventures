@@ -374,6 +374,7 @@ def _render_turn(game_id: str, scene, render_scene) -> None:
     area = ui.column().classes("w-full max-w-4xl gap-2")
     fields: dict = {}
     others: dict[str, ui.label] = {}
+    retries: dict[str, ui.button] = {}  # for Claude's heroes it couldn't move
     shown = {"phase": "moves"}
 
     def give(moves: dict[str, str]) -> None:
@@ -412,6 +413,19 @@ def _render_turn(game_id: str, scene, render_scene) -> None:
                         f'placeholder="🤖 {name} is thinking…" hint="🤖 AI player"'
                     )
                     fields[name] = field
+                elif who == "claude":
+                    with ui.row().classes("items-center gap-2"):
+                        others[name] = ui.label(
+                            f"🧠 {name}: Claude is deciding"
+                        ).classes("text-sm fantasy-text-muted")
+                        retries[name] = ui.button(
+                            "Ask Claude again",
+                            on_click=lambda _e=None, n=name: (
+                                game_flow.retry_claude(game_id, n),
+                                follow(),
+                            ),
+                        ).props("flat dense")
+                        retries[name].set_visibility(False)
                 else:
                     others[name] = ui.label(
                         f"🪑 {name}: waiting for its agent"
@@ -474,10 +488,18 @@ def _render_turn(game_id: str, scene, render_scene) -> None:
                     ui.notify(f"{name}'s AI player couldn't decide. Enter their move.")
         for name, label in others.items():
             move = game_flow.given_move(game_id, name)
+            failed = game_flow.claude_failure(game_id, name)
+            icon = "🧠" if name in retries else "🪑"
             if move is not None:
-                label.text = f"🪑 {name}: {move}"
+                label.text = f"{icon} {name}: {move}"
+            elif failed is not None:
+                label.text = f"⚠️ {name}: Claude couldn't move: {failed[:200]}"
+            elif name in retries:
+                label.text = f"🧠 {name}: Claude is deciding"
             elif game_flow.seat_holder(game_id, name) is not None:
                 label.text = f"🪑 {name}: its agent is deciding"
+            if name in retries:
+                retries[name].set_visibility(move is None and failed is not None)
         missing = game_flow.missing_moves(game_id)
         status.text = f"Waiting for {', '.join(missing)}." if missing else ""
 

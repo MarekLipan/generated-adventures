@@ -57,11 +57,13 @@ def create_new_game(
     ai_companions: int = 0,
     agent_heroes: int = 0,
     game_master: GameMasterBy = "built-in",
+    claude_heroes: int = 0,
 ) -> str:
     """Initializes a new game object and returns its ID."""
     new_game = Game(
         players=players,
         ai_companions=ai_companions,
+        claude_heroes=claude_heroes,
         agent_heroes=agent_heroes,
         game_master=game_master,
     )

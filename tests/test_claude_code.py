@@ -17,8 +17,10 @@ def claude(monkeypatch, tmp_path):
     said = {"out": {"result": "Answered.", "num_turns": 3}, "code": 0}
 
     class Process:
-        def __init__(self, command, cwd, env, **kwargs):
-            runs.append({"command": command, "cwd": cwd, "env": env})
+        def __init__(self, command, cwd, **kwargs):
+            config = command[command.index("--mcp-config") + 1]
+            servers = json.loads(open(config, encoding="utf-8").read())
+            runs.append({"command": command, "cwd": cwd, "servers": servers})
             self.returncode = said["code"]
 
         def communicate(self, timeout=None):
@@ -45,10 +47,34 @@ async def test_a_run_reaches_only_its_roles_server(claude, tmp_path):
     assert after["--allowedTools"] == "mcp__adventures-gm"
     assert after["--session-id"] == "c-1"
     assert run["cwd"] == tmp_path / "adventures-gm"  # outside the project
-    config = json.loads((tmp_path / "adventures-gm" / "mcp.json").read_text())
-    assert config == {
+    assert run["servers"] == {
         "mcpServers": {"adventures-gm": {"type": "http", "url": ROLE.url}}
     }
+    assert not list((tmp_path / "adventures-gm").glob("*.json"))  # cleaned up
+
+
+async def test_a_run_sends_its_headers_to_the_server(claude):
+    runs, _ = claude
+    await claude_code.run(ROLE, "Take job 5.", "c-4", False, {"x-seat": "secret"})
+
+    server = runs[0]["servers"]["mcpServers"]["adventures-gm"]
+    assert server["headers"] == {"x-seat": "secret"}
+
+
+async def test_a_conversation_that_is_gone_says_so(claude, monkeypatch):
+    runs, said = claude
+    said["code"] = 1
+
+    class Gone:
+        def __init__(self, command, cwd, **kwargs):
+            self.returncode = 1
+
+        def communicate(self, timeout=None):
+            return "", "No conversation found with session ID: c-5"
+
+    monkeypatch.setattr(claude_code.subprocess, "Popen", Gone)
+    with pytest.raises(claude_code.ConversationGone):
+        await claude_code.run(ROLE, "Take job 6.", "c-5", resume=True)
 
 
 async def test_a_run_resumes_a_conversation(claude):

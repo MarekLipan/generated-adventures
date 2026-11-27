@@ -145,6 +145,10 @@ class Chair:
                 return None
             await asyncio.sleep(min(CHECK_EVERY, until - time.monotonic()))
 
+    def brief(self, job_id: int) -> str:
+        """A job the agent took, to read again."""
+        return self._job(job_id).brief()
+
     async def use_tool(self, job_id: int, tool: str, arguments: dict) -> str:
         """Run one of a job's tools for the agent and return its result."""
         job = self._job(job_id)

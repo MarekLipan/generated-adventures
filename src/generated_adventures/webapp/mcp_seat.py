@@ -6,7 +6,9 @@ its player, and sits in that seat once the game master has written it; or it
 sits down in the seat of a hero the host chose. It plays that hero; several agents, from as
 many sessions or machines, play several heroes, and the people and the game's AI
 companions play the rest. One agent holds a seat at a time (by its MCP session);
-it keeps the seat while it keeps coming back.
+it keeps the seat while it keeps coming back. A hero Claude plays is played
+here too, by a run of Claude the game summons when the hero is needed, which
+sits in its seat by a secret header (game_flow.SEAT_HEADER).
 
 A seat sees what a player at the table sees, and nothing more: the scene, the
 game master's prompt, what was said at the table, the party's story map (only
@@ -28,13 +30,19 @@ from mcp.server.mcpserver import Context, MCPServer
 from mcp.types import ToolAnnotations
 
 from generated_adventures.core.models import Game, Scene
+from generated_adventures.mcp_pages import page
 from generated_adventures.mcp_refusals import refusals
 from generated_adventures.webapp.services import game_flow
 
 DIE_SIDES = {"d6": 6, "d10": 10}
 # How long look may wait for something new.
 MAX_WAIT = 30  # seconds
-WHO = {"person": "a person", "ai": "AI companion", "agent": "an agent"}
+WHO = {
+    "person": "a person",
+    "ai": "AI companion",
+    "claude": "Claude, summoned by the game",
+    "agent": "an agent",
+}
 
 seat = MCPServer(
     name="adventures-seat",
@@ -109,26 +117,30 @@ async def stand_up(game_id: str, hero: str, ctx: Context) -> str:
 
 @seat.tool(annotations=LOOKS)
 @refusals
-async def look(game_id: str, ctx: Context, wait_seconds: int = 0) -> str:
+async def look(game_id: str, ctx: Context, wait_seconds: int = 0, part: int = 1) -> str:
     """The table as your heroes see it: the scene, what the game master asks and
     of whom, who has moved, what was said at the table, questions waiting for
     your answer, your questions left for the game master, the story map and the
     party's sheets. With wait_seconds (30 at most), first waits for something
-    new: the next scene, or a question for your hero.
+    new: the next scene, or a question for your hero. A long table comes in
+    parts: look again with part for the next one.
 
     While the table's heroes are chosen: the setting, the archetypes left for
     agents to choose, and the party so far; waiting, for any change."""
+    more = f"look(game_id={game_id!r}, part={{part}})"
+    if part > 1:
+        wait_seconds = 0
     if not _any_game(game_id).scenes:
         if wait_seconds > 0:
             await _wait_for_setup(game_id, ctx, min(wait_seconds, MAX_WAIT))
         state = _any_game(game_id)
         if not state.scenes:
-            return _setup(state, ctx)
+            return page(_setup(state, ctx), part, more)
     mine = _mine(game_id, ctx)
     game_flow.open_turn(game_id)
     if wait_seconds > 0:
         await _wait_for_news(game_id, mine, min(wait_seconds, MAX_WAIT))
-    return _table(_game(game_id), mine)
+    return page(_table(_game(game_id), mine), part, more)
 
 
 @seat.tool(annotations=ACTS)
@@ -277,7 +289,7 @@ def _setup(state: Game, ctx: Context | None) -> str:
             parts.append(
                 f"Writing your hero failed: {status.text} The host can try again."
             )
-    to_choose = game_flow.heroes_to_choose(game_id)
+    to_choose = game_flow.heroes_to_choose(game_id, me)
     if to_choose:
         left = "\n".join(
             f"- {a.name} ({a.role}): {a.hook}"
@@ -433,12 +445,16 @@ async def _wait_for_news(game_id: str, mine: list[str], wait: float) -> None:
 
 
 def _holder(ctx: Context | None) -> str:
-    """The agent calling: its MCP session. Without one (a direct call), "local"."""
+    """The agent calling: a run of Claude the game summoned, by its seat's
+    secret header, or else its MCP session. Without one (a direct call), "local"."""
     try:
         headers = ctx.headers if ctx is not None else None
     except ValueError:  # not inside a request
         headers = None
-    return (headers or {}).get("mcp-session-id") or "local"
+    headers = headers or {}
+    return (
+        headers.get(game_flow.SEAT_HEADER) or headers.get("mcp-session-id") or "local"
+    )
 
 
 def _mine(game_id: str, ctx: Context | None) -> list[str]:

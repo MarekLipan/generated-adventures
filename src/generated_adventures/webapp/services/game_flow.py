@@ -11,12 +11,15 @@ from __future__ import annotations
 import asyncio
 import logging
 import pathlib
+import secrets
 import time
+import uuid
 from dataclasses import dataclass, field
 from typing import cast
 
 from generated_adventures.core import (
     chair,
+    claude_code,
     game,
     game_log,
     llm,
@@ -123,8 +126,11 @@ def create_new_game(
     ai_companions: int = 0,
     agent_heroes: int = 0,
     game_master: GameMasterBy = "built-in",
+    claude_heroes: int = 0,
 ) -> str:
-    return game.create_new_game(players, ai_companions, agent_heroes, game_master)
+    return game.create_new_game(
+        players, ai_companions, agent_heroes, game_master, claude_heroes
+    )
 
 
 def get_game_state(game_id: str) -> Game | None:
@@ -327,6 +333,8 @@ def cast_hero(game_id: str, seat: int, hero: Character) -> None:
     seat has its hero, the party stands in seat order."""
     state = _state(game_id)
     hero.played_by = state.played_by_at(seat)
+    if hero.played_by == "claude":  # it remembers choosing
+        hero.conversation = _claude_conversations.pop((game_id, seat), None)
     game.add_character_to_game(game_id, hero)
     casting = _castings.get(game_id)
     if casting is None:
@@ -350,6 +358,8 @@ def open_choosing(game_id: str) -> None:
     for seat in sorted(casting.theirs):
         if state.played_by_at(seat) == "ai" and seat not in casting.making:
             _make_hero(game_id, seat)
+        elif state.played_by_at(seat) == "claude":
+            summon_claude(game_id, seat)
 
 
 def choose_hero(
@@ -369,14 +379,19 @@ def choose_hero(
         raise ValueError("This table's heroes aren't being chosen")
     if not casting.open:
         raise ValueError("The host is still choosing heroes; look again soon")
-    seat = next(
-        (
-            s
-            for s in sorted(casting.theirs)
-            if state.played_by_at(s) == "agent" and s not in casting.choices
-        ),
-        None,
-    )
+    claude = _claude_tokens.get(holder)
+    if claude is not None:  # Claude, summoned for its own seat
+        mine = claude[1] if claude[0] == game_id else 0
+        seat = mine if mine in casting.theirs and mine not in casting.choices else None
+    else:
+        seat = next(
+            (
+                s
+                for s in sorted(casting.theirs)
+                if state.played_by_at(s) == "agent" and s not in casting.choices
+            ),
+            None,
+        )
     if seat is None:
         raise ValueError("No agent's hero is left to choose at this table")
     left = archetypes_left(game_id)
@@ -397,8 +412,12 @@ def choose_hero(
     return picked.name
 
 
-def heroes_to_choose(game_id: str) -> int:
-    """How many agents' heroes wait for an agent to choose them now."""
+def heroes_to_choose(game_id: str, holder: str | None = None) -> int:
+    """How many agents' heroes wait for an agent to choose them now; for a run
+    of Claude (``holder``), whether its own seat waits for its choice."""
+    claude = _claude_tokens.get(holder or "")
+    if claude is not None:
+        return int(claude[0] == game_id and _claude_work(*claude) == ("choose",))
     casting = _castings.get(game_id)
     if casting is None or not casting.open:
         return 0
@@ -416,6 +435,9 @@ def retry_hero(game_id: str, seat: int) -> None:
     task = casting.making.get(seat) if casting else None
     if task is not None and task.done() and task.exception() is not None:
         _make_hero(game_id, seat)
+    elif task is None:  # Claude couldn't choose
+        _claude_failed.pop((game_id, seat), None)
+        summon_claude(game_id, seat)
 
 
 def seats_left_to_players(game_id: str) -> list[SeatStatus]:
@@ -440,6 +462,8 @@ def seats_left_to_players(game_id: str) -> list[SeatStatus]:
             status = SeatStatus(
                 seat, by, "writing", choice.archetype.name if choice else "", holder
             )
+        elif (failed := _claude_failure_at(game_id, seat)) is not None:
+            status = SeatStatus(seat, by, "failed", failed)
         else:
             status = SeatStatus(seat, by, "waiting", "")
         statuses.append(status)
@@ -461,7 +485,7 @@ async def _write_chosen_hero(game_id: str, seat: int) -> None:
     hero = await write_hero(
         game_id, seat, choice.archetype, choice.gender, choice.age, choice.name
     )
-    if choice.holder is not None:
+    if choice.holder is not None and choice.holder not in _claude_tokens:
         _seats[(game_id, hero.name)] = (choice.holder, time.monotonic())
     cast_hero(game_id, seat, hero)
 
@@ -582,12 +606,14 @@ def open_turn(game_id: str) -> None:
         return
     targets = prompt_targets(game_id)
     if _kind(scene) == "party_choice":
-        # The people and agents choose; with neither in the party, an AI companion.
-        if any(c.played_by != "ai" for c in state.characters):
-            return
-        targets = targets[:1]
+        # The people and agents choose, else Claude; an AI companion only alone.
+        ai_alone = all(c.played_by == "ai" for c in state.characters)
+        targets = targets[:1] if ai_alone else []
     for name in ai_heroes(game_id, targets):
         start_ai_move(game_id, name)
+    for seat in range(1, state.heroes + 1):
+        if state.played_by_at(seat) == "claude":
+            summon_claude(game_id, seat)
 
 
 def give_moves(game_id: str, scene_id: int, moves: dict[str, str]) -> None:
@@ -774,6 +800,9 @@ def _ask_player(game_id: str) -> game.AskPlayer:
         assert scene is not None
         key = (game_id, scene.id, len(scene.table_talk) - 1)
         _waiting[key] = asyncio.get_running_loop().create_future()
+        seat = _seat_of(game_id, hero)
+        if seat and played_by(game_id, hero) == "claude":
+            summon_claude(game_id, seat)
         try:
             return await _waiting[key]
         finally:
@@ -805,7 +834,8 @@ def waiting_questions(game_id: str) -> list[int]:
 
 def waiting_for_player(game_id: str, scene_id: int, index: int) -> bool:
     """Whether table talk entry ``index`` waits for its hero's player to answer."""
-    return (game_id, scene_id, index) in _waiting
+    waiting = _waiting.get((game_id, scene_id, index))
+    return waiting is not None and not waiting.done()
 
 
 def answer_player(game_id: str, scene_id: int, index: int, answer: str) -> None:
@@ -856,7 +886,11 @@ def take_seat(game_id: str, hero: str, holder: str) -> str:
     if found is None:
         raise ValueError(f"No hero called {hero!r}")
     if found.played_by != "agent":
-        who = "a person" if found.played_by == "person" else "the game's AI player"
+        who = {
+            "person": "a person",
+            "ai": "the game's AI player",
+            "claude": "Claude, summoned by the game",
+        }[found.played_by]
         raise ValueError(f"{found.name} is played by {who}, not by an agent")
     other = seat_holder(game_id, found.name)
     if other not in (None, holder):
@@ -881,6 +915,10 @@ def seat_holder(game_id: str, hero: str) -> str | None:
 def seated_heroes(game_id: str, holder: str) -> list[str]:
     """The heroes ``holder`` sits in, in party order; being asked counts as
     being back, so it keeps the seats."""
+    claude = _claude_tokens.get(holder)
+    if claude is not None:  # a run of Claude, in the one seat it was summoned to
+        hero = _hero_at(game_id, claude[1]) if claude[0] == game_id else None
+        return [hero] if hero else []
     state = game.get_game_state(game_id)
     heroes = [
         c.name
@@ -890,6 +928,220 @@ def seated_heroes(game_id: str, holder: str) -> list[str]:
     for name in heroes:
         _seats[(game_id, name)] = (holder, time.monotonic())
     return heroes
+
+
+# --- Claude's heroes ------------------------------------------------------------------
+#
+# Nobody waits at the seat of a hero Claude plays (played_by "claude"): the game
+# summons Claude when there is something for that hero's player to do (a hero to
+# choose, a move the scene waits for, a word from another hero to answer). The
+# run sits in the hero's seat by a secret header, does it with the seat's tools
+# (mcp_seat), and stops; whatever is still the hero's then summons it again. One
+# run per hero at a time. A run that leaves the hero's work as it was is a
+# failed try; after CLAUDE_TRIES the page says so and can try again. The hero's
+# conversation is saved with the game and resumed on every run, so Claude
+# remembers the adventure; one Claude Code has deleted is started anew.
+
+CLAUDE_TRIES = 3
+SEAT_HEADER = "x-adventures-claude"
+claude_role: claude_code.Role | None = None  # set by the app when it starts
+
+_claude_tokens: dict[str, tuple[str, int]] = {}  # header -> (game, seat)
+_claude_runs: dict[tuple[str, int], asyncio.Task[None]] = {}
+_claude_failed: dict[tuple[str, int], tuple[tuple[str, ...], str]] = {}
+_claude_conversations: dict[tuple[str, int], str] = {}  # before the hero exists
+
+
+def summon_claude(game_id: str, seat: int) -> None:
+    """Summon Claude for a seat it plays, when there is something to do there
+    and no run is under way, unless it failed at just that."""
+    key = (game_id, seat)
+    running = _claude_runs.get(key)
+    if claude_role is None or (running is not None and not running.done()):
+        return
+    work = _claude_work(game_id, seat)
+    failed = _claude_failed.get(key)
+    if work is None or (failed is not None and failed[0] == work):
+        return
+    _claude_runs[key] = asyncio.create_task(_claude_plays(game_id, seat))
+
+
+def claude_failure(game_id: str, hero: str) -> str | None:
+    """Why Claude couldn't do what its hero has to do now, if it couldn't."""
+    seat = _seat_of(game_id, hero)
+    return _claude_failure_at(game_id, seat) if seat else None
+
+
+def retry_claude(game_id: str, hero: str) -> None:
+    """Summon Claude again for a hero it couldn't play."""
+    seat = _seat_of(game_id, hero)
+    if seat:
+        _claude_failed.pop((game_id, seat), None)
+        summon_claude(game_id, seat)
+
+
+def claude_playing(game_id: str, hero: str) -> bool:
+    """Whether a run of Claude is playing this hero right now."""
+    run = _claude_runs.get((game_id, _seat_of(game_id, hero) or 0))
+    return run is not None and not run.done()
+
+
+def _claude_failure_at(game_id: str, seat: int) -> str | None:
+    failed = _claude_failed.get((game_id, seat))
+    if failed is None or failed[0] != _claude_work(game_id, seat):
+        return None
+    return failed[1]
+
+
+def _claude_work(game_id: str, seat: int) -> tuple[str, ...] | None:
+    """What a seat Claude plays has to do now: choose its hero, answer words
+    waiting for it, give its move; None when nothing."""
+    state = game.get_game_state(game_id)
+    if state is None or state.played_by_at(seat) != "claude":
+        return None
+    casting = _castings.get(game_id)
+    if casting is not None:
+        if casting.open and seat in casting.theirs and seat not in casting.choices:
+            return ("choose",)
+        return None
+    hero = _hero_at(game_id, seat)
+    scene = game.get_current_scene(game_id)
+    if hero is None or scene is None or scene.game_status != "ongoing":
+        return None
+    work = tuple(
+        f"answer {i}"
+        for i in waiting_questions(game_id)
+        if scene.table_talk[i].to == hero
+    )
+    if hero in _claude_moves(game_id, state, scene):
+        work += (f"move {scene.id}",)
+    return work or None
+
+
+def _claude_moves(game_id: str, state: Game, scene: Scene) -> list[str]:
+    """The heroes whose move the turn waits for from Claude: its heroes the
+    prompt is for, or on a party choice without people or agents, its first."""
+    missing = missing_moves(game_id)
+    if _kind(scene) != "party_choice":
+        return missing
+    if not missing or any(c.played_by in ("person", "agent") for c in state.characters):
+        return []
+    return [c.name for c in state.characters if c.played_by == "claude"][:1]
+
+
+async def _claude_plays(game_id: str, seat: int) -> None:
+    """Summon Claude until the seat has nothing to do, or it fails at it."""
+    tries, said = 0, ""
+    while (work := _claude_work(game_id, seat)) is not None:
+        if tries == CLAUDE_TRIES:
+            _claude_failed[(game_id, seat)] = (work, said or "Claude didn't do it.")
+            return
+        try:
+            said = await _claude_run(game_id, seat, work)
+        except RuntimeError as e:
+            said = str(e)
+            logger.warning(f"Claude, at seat {seat} of game {game_id}: {said}")
+        tries = tries + 1 if _claude_work(game_id, seat) == work else 0
+
+
+async def _claude_run(game_id: str, seat: int, work: tuple[str, ...]) -> str:
+    assert claude_role is not None
+    state = _state(game_id)
+    hero = _hero_at(game_id, seat)
+    character = game.find_hero(state, hero) if hero else None
+    conversation = (character.conversation if character else None) or (
+        _claude_conversations.get((game_id, seat))
+    )
+    resume = conversation is not None
+    if conversation is None:
+        conversation = str(uuid.uuid4())
+        _remember_conversation(game_id, seat, conversation)
+    header = {SEAT_HEADER: _claude_token(game_id, seat)}
+    prompt = _claude_prompt(game_id, hero, work)
+    with game_log.for_game(game_id):
+        try:
+            return await claude_code.run(
+                claude_role, prompt, conversation, resume, header
+            )
+        except claude_code.ConversationGone:
+            _remember_conversation(game_id, seat, None)  # the next run starts anew
+            raise
+
+
+def _claude_prompt(game_id: str, hero: str | None, work: tuple[str, ...]) -> str:
+    table = f"a Generated Adventures table (game {game_id})"
+    if hero is None:
+        return (
+            f"You're a player at {table}, and one hero's seat there is yours. Look "
+            "at the table (look), then choose your hero from the archetypes left "
+            "(choose_hero). Then stop: the game master writes your hero, and the "
+            "game calls you back when the adventure needs you."
+        )
+    now = []
+    if any(w.startswith("move") for w in work):
+        now.append(f"the scene waits for {hero}'s move")
+    if any(w.startswith("answer") for w in work):
+        now.append("another hero said something to you and waits for your answer")
+    return (
+        f"You play {hero} at {table}, from {hero}'s seat. Now "
+        f"{' and '.join(now)}. Look at the table first (look). Answer what you're "
+        "asked (answer), and take your turn if the scene waits for your move "
+        f"(take_turn). Before you act you may ask the game master about what {hero} "
+        "can see (ask_game_master), or talk a plan over with another hero "
+        "(talk_to), then look with wait_seconds for the answer. Play in "
+        f"character, from what {hero} has seen. Then stop: the game calls you "
+        "back when it needs you again."
+    )
+
+
+def _remember_conversation(game_id: str, seat: int, conversation: str | None) -> None:
+    """Keep the conversation of a seat Claude plays: with its hero, saved, or
+    until its hero is written."""
+    state = _state(game_id)
+    hero = _hero_at(game_id, seat)
+    character = game.find_hero(state, hero) if hero else None
+    if character is not None:
+        character.conversation = conversation
+        persistence.save_game(state)
+    elif conversation is not None:
+        _claude_conversations[(game_id, seat)] = conversation
+    else:
+        _claude_conversations.pop((game_id, seat), None)
+
+
+def _claude_token(game_id: str, seat: int) -> str:
+    """The secret header a run of Claude for this seat sits in it by."""
+    for token, at in _claude_tokens.items():
+        if at == (game_id, seat):
+            return token
+    token = secrets.token_urlsafe(24)
+    _claude_tokens[token] = (game_id, seat)
+    return token
+
+
+def _hero_at(game_id: str, seat: int) -> str | None:
+    """The hero of a seat, once written."""
+    casting = _castings.get(game_id)
+    if casting is not None:
+        return casting.heroes.get(seat)
+    state = game.get_game_state(game_id)
+    if state is None or len(state.characters) < seat:
+        return None
+    return state.characters[seat - 1].name
+
+
+def _seat_of(game_id: str, hero: str) -> int | None:
+    """The seat of a hero."""
+    casting = _castings.get(game_id)
+    if casting is not None:
+        return next(
+            (s for s, n in casting.heroes.items() if names_match(n, hero)), None
+        )
+    state = game.get_game_state(game_id)
+    for seat, c in enumerate(state.characters if state else [], start=1):
+        if names_match(c.name, hero):
+            return seat
+    return None
 
 
 # --- Story graph (debug viewer) and story map -----------------------------------------
