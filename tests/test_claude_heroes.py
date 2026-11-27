@@ -33,9 +33,14 @@ async def fresh(monkeypatch):
         "_claude_runs",
         "_claude_failed",
         "_claude_conversations",
+        "_pages",
+        "_closing",
     ):
         monkeypatch.setattr(game_flow, name, {})
+    for name in ("_gone", "_closed"):
+        monkeypatch.setattr(game_flow, name, set())
     monkeypatch.setattr(game_flow, "claude_role", ROLE)
+    monkeypatch.setattr(game_flow, "CLOSE_AFTER", 0.05)
     yield
     for task in [*game_flow._claude_runs.values(), *game_flow._moves.values()]:
         task.cancel()
@@ -194,6 +199,54 @@ async def test_a_conversation_claude_code_deleted_is_started_anew(
     assert runs[0] == (None, "gone", True)
     assert runs[1][1] == mira.conversation != "gone" and not runs[1][2]
     assert game_flow.given_move(claude_party.id, "Mira Quill") == "I look."
+
+
+async def test_a_game_nobody_has_open_closes_and_opens_again(
+    claude_party, claude, gm_chair
+):
+    stopped = asyncio.Event()
+
+    async def thinks(prompt, ctx, hero):
+        try:
+            await asyncio.Event().wait()
+        finally:
+            stopped.set()
+
+    runs = claude(thinks)
+    game_id = claude_party.id
+    assert game_flow.page_shows(game_id, "page-1")
+    game_flow.open_turn(game_id)
+    await asyncio.sleep(0.01)
+    assert len(runs) == 2
+
+    game_flow.page_left("page-1")
+    await asyncio.sleep(0.1)  # gone longer than CLOSE_AFTER
+
+    assert game_flow.table_closed(game_id) and gm_chair.closed == {game_id}
+    await asyncio.wait_for(stopped.wait(), 1)  # its runs were stopped
+    game_flow.open_turn(game_id)
+    await asyncio.sleep(0.01)
+    assert len(runs) == 2  # nothing is summoned for a closed game
+    seen = await mcp_seat.look(game_id, ctx=cast(Context, SimpleNamespace(headers={})))
+    assert seen == game_flow.TABLE_CLOSED
+
+    game_flow.page_shows(game_id, "page-2")  # someone opens it again
+    await asyncio.sleep(0.01)
+    assert not game_flow.table_closed(game_id) and not gm_chair.closed
+    assert len(runs) == 4  # both heroes are summoned again
+
+
+async def test_a_page_that_comes_back_in_time_keeps_its_game_open(claude_party):
+    game_id = claude_party.id
+    game_flow.page_shows(game_id, "page-1")
+    game_flow.page_left("page-1")  # a reload, or the network blinking
+    game_flow.page_back("page-1")
+    await asyncio.sleep(0.1)
+    assert not game_flow.table_closed(game_id)
+
+    game_flow.page_shows("another game", "page-1")  # the page moves on
+    await asyncio.sleep(0.1)
+    assert game_flow.table_closed(game_id)
 
 
 async def test_claude_chooses_the_hero_of_its_own_seat(

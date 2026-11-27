@@ -36,7 +36,7 @@ from generated_adventures.webapp.services import game_flow
 
 DIE_SIDES = {"d6": 6, "d10": 10}
 # How long look may wait for something new.
-MAX_WAIT = 30  # seconds
+MAX_WAIT = 300  # seconds
 WHO = {
     "person": "a person",
     "ai": "AI companion",
@@ -73,7 +73,9 @@ async def list_tables() -> str:
         state = game_flow.load_game(game_id)
         if state is None:
             continue
-        if state.scenes:
+        if game_flow.table_closed(game_id):
+            where = "closed: nobody has it open"
+        elif state.scenes:
             scene = state.scenes[-1]
             where = f"scene {scene.id} ({scene.game_status})"
         elif game_flow.choosing_heroes(game_id):
@@ -121,13 +123,17 @@ async def look(game_id: str, ctx: Context, wait_seconds: int = 0, part: int = 1)
     """The table as your heroes see it: the scene, what the game master asks and
     of whom, who has moved, what was said at the table, questions waiting for
     your answer, your questions left for the game master, the story map and the
-    party's sheets. With wait_seconds (30 at most), first waits for something
-    new: the next scene, or a question for your hero. A long table comes in
-    parts: look again with part for the next one.
+    party's sheets. With wait_seconds (300 at most), first waits for
+    something new: the next scene, or a question for your hero. A long table
+    comes in parts: look again with part for the next one. While nobody has the
+    game open, says the table is closed.
 
     While the table's heroes are chosen: the setting, the archetypes left for
     agents to choose, and the party so far; waiting, for any change."""
     more = f"look(game_id={game_id!r}, part={{part}})"
+    _any_game(game_id)
+    if game_flow.table_closed(game_id):
+        return game_flow.TABLE_CLOSED
     if part > 1:
         wait_seconds = 0
     if not _any_game(game_id).scenes:
@@ -325,6 +331,8 @@ async def _wait_for_setup(game_id: str, ctx: Context | None, wait: float) -> Non
         state = _any_game(game_id)
         if state.scenes or _setup(state, ctx) != before:
             return
+        if game_flow.table_closed(game_id):
+            return
         await asyncio.sleep(game_flow.POLL_SECONDS)
 
 
@@ -437,6 +445,8 @@ async def _wait_for_news(game_id: str, mine: list[str], wait: float) -> None:
         if _game(game_id).scenes[-1].id != scene.id or asked() - before:
             return
         if game_flow.turn_error(game_id) is not None:
+            return
+        if game_flow.table_closed(game_id):
             return
         await asyncio.sleep(game_flow.POLL_SECONDS)
 

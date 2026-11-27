@@ -10,6 +10,7 @@ from generated_adventures.webapp.utils import show_api_error, show_loading
 
 from .character_changes import render_character_changes
 from .character_display import render_character_cards
+from .keep_open import keep_open
 from .recap import show_recap_dialog
 from .story_graph import open_story_graph_panel
 from .story_map import open_story_map
@@ -177,6 +178,7 @@ def render_game_ending(
 
 
 async def start_adventure(main_container, game_id: str):
+    keep_open(game_id, main_container)
     # State for scene navigation
     viewing_scene_index = {"value": None}  # None means show current/latest scene
 
@@ -372,6 +374,7 @@ def _render_turn(game_id: str, scene, render_scene) -> None:
     dice = prompt.dice_type if prompt and prompt.dice_type else "dice"
     people_here = bool(state) and any(c.played_by == "person" for c in state.characters)
     area = ui.column().classes("w-full max-w-4xl gap-2")
+    keep_open(game_id, area)
     fields: dict = {}
     others: dict[str, ui.label] = {}
     retries: dict[str, ui.button] = {}  # for Claude's heroes it couldn't move

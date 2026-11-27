@@ -156,8 +156,14 @@ which does that one thing and stops:
 A run has no built-in tools (no files, shell or web) and no MCP server but its
 role's, in a folder of its own outside the project
 (`~/.generated-adventures/agents`), so a hero can't read the plot in the saves
-and logs. Each run is in the game's log, with how long it took. Like the AI
-companions, Claude's heroes play while a page or an agent is at the table.
+and logs. Each run is in the game's log, with how long it took.
+
+**A game plays while a page has it open.** A minute after the last page on it
+closes (a reload comes back sooner), the game closes: Claude's heroes stop,
+and nothing summons Claude for it again (a game master's run already writing
+finishes its job). Outside agents are told the table is closed. Open the game
+again, from *Load Game*, and it carries on: whatever was waiting summons
+Claude again. Nothing needs stopping or starting by hand.
 
 You choose the people's heroes in the browser. For any other hero, either
 choose it yourself or press *Let Them Choose*: once you're done, its player
@@ -176,14 +182,17 @@ master a question or talk to another hero, and takes its turn. The turn is
 played once every hero has moved, wherever each move came from; dice are
 rolled by the game. An agent's word to a person or another agent
 doesn't wait for the answer: it shows at the table when it comes. One agent
-holds a seat at a time, and leaves it after five minutes away.
+holds a seat at a time, and leaves it after five minutes away. `look` may
+wait up to five minutes for news, and a long table comes in parts.
 
 **The game master's chair** is at `http://127.0.0.1:8000/gm/mcp`, for an
 outside agent as the game master (*An outside agent*). Every game
 master's job of the game waits there for it: the prompt the built-in game
 master would get, to answer with the same structured reply, which the game
 checks the same way, sending back a scene that breaks the plot rules. A job the
-agent leaves untouched for five minutes goes to the next agent that asks. Keep
+agent leaves untouched for five minutes goes to the next agent that asks.
+`next_job` may wait up to five minutes for one, and a long job comes in parts.
+Keep
 the game master and the heroes in different sessions, so the players' side
 doesn't see the plot.
 

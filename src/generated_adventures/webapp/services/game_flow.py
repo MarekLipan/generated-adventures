@@ -959,6 +959,8 @@ def summon_claude(game_id: str, seat: int) -> None:
     running = _claude_runs.get(key)
     if claude_role is None or (running is not None and not running.done()):
         return
+    if game_id in _closed:
+        return
     work = _claude_work(game_id, seat)
     failed = _claude_failed.get(key)
     if work is None or (failed is not None and failed[0] == work):
@@ -1142,6 +1144,93 @@ def _seat_of(game_id: str, hero: str) -> int | None:
         if names_match(c.name, hero):
             return seat
     return None
+
+
+# --- Open and closed games -----------------------------------------------------------
+#
+# A game plays while a page has it open. When the last page on it has been gone
+# for CLOSE_AFTER seconds (a reload comes back sooner), it closes: Claude's hero
+# runs stop, and nothing summons Claude for it, hero or game master (a game
+# master's run already writing finishes its job). Outside agents are told the
+# table is closed. A page opening it again opens it: whatever waits summons
+# Claude again. A game no page has opened since the app started is open.
+
+CLOSE_AFTER = 60  # seconds
+TABLE_CLOSED = (
+    "The table is closed: nobody has the game open in the web app. Stop for "
+    "now; the game goes on when someone opens it again."
+)
+_pages: dict[str, str] = {}  # page -> the game it shows
+_gone: set[str] = set()  # pages disconnected, which may come back
+_closing: dict[str, asyncio.TimerHandle] = {}
+_closed: set[str] = set()
+
+
+def page_shows(game_id: str, page: str) -> bool:
+    """A page shows ``game_id``. Returns True for a page new here, whose
+    leaving the caller then reports (page_left, page_back)."""
+    before = _pages.get(page)
+    _pages[page] = game_id
+    _gone.discard(page)
+    if before is not None and before != game_id:
+        _close_later(before)
+    _keep_open(game_id)
+    return before is None
+
+
+def page_left(page: str) -> None:
+    """A page disconnected; it may come back."""
+    _gone.add(page)
+    if page in _pages:
+        _close_later(_pages[page])
+
+
+def page_back(page: str) -> None:
+    """A disconnected page came back."""
+    if page in _pages:
+        _gone.discard(page)
+        _keep_open(_pages[page])
+
+
+def table_closed(game_id: str) -> bool:
+    """Whether nobody has the game open."""
+    return game_id in _closed
+
+
+def _watched(game_id: str) -> bool:
+    return any(g == game_id and p not in _gone for p, g in _pages.items())
+
+
+def _keep_open(game_id: str) -> None:
+    timer = _closing.pop(game_id, None)
+    if timer is not None:
+        timer.cancel()
+    if game_id in _closed:
+        _closed.discard(game_id)
+        chair.GAME_MASTER.open(game_id)
+        state = game.get_game_state(game_id)
+        for seat in range(1, (state.heroes if state else 0) + 1):
+            summon_claude(game_id, seat)
+        logger.info(f"Game {game_id} is open again")
+
+
+def _close_later(game_id: str) -> None:
+    if _watched(game_id) or game_id in _closing or game_id in _closed:
+        return
+    loop = asyncio.get_running_loop()
+    _closing[game_id] = loop.call_later(CLOSE_AFTER, _close, game_id)
+
+
+def _close(game_id: str) -> None:
+    _closing.pop(game_id, None)
+    if _watched(game_id):
+        return
+    _closed.add(game_id)
+    chair.GAME_MASTER.close(game_id)
+    for (g, _seat), run in _claude_runs.items():
+        if g == game_id:
+            run.cancel()
+    logger.info(f"Game {game_id} is closed: nobody has it open")
 
 
 # --- Story graph (debug viewer) and story map -----------------------------------------

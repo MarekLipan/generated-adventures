@@ -24,6 +24,7 @@ from generated_adventures.webapp.services import game_flow
 from generated_adventures.webapp.utils import show_api_error, show_loading
 
 from .character_display import render_character_cards
+from .keep_open import keep_open
 from .party import show_character_overview
 
 logger = logging.getLogger(__name__)
@@ -179,6 +180,7 @@ async def _on_style_chosen(
 async def continue_hero_creation(main_container, game_id: str):
     """The next seat to choose a hero for; once there is none, the seats left to
     their players choose, then the party is ready."""
+    keep_open(game_id, main_container)
     seat = game_flow.next_seat_to_choose(game_id)
     if seat is not None:
         await create_hero_for_player(main_container, game_id, seat)
@@ -494,6 +496,7 @@ async def _confirm_hero(main_container, game_id: str, seat: int, hero, final_nam
 def _show_players_choosing(main_container, game_id: str):
     """Follow the seats left to their players until every hero is written. The
     person may still choose a hero for a seat whose player hasn't."""
+    keep_open(game_id, main_container)
     main_container.clear()
     shown: list[tuple] = []
     with main_container:

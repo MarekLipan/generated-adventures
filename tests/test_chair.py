@@ -180,6 +180,26 @@ async def test_a_run_that_stops_without_answering_is_summoned_again(
     assert len({conversation for _, conversation, _ in runs}) == chair.SUMMON_TRIES
 
 
+async def test_a_closed_game_summons_nobody_until_it_opens(agent_game, summoned):
+    async def answers(job_id: int) -> str:
+        await agent_game.next_job(job_id=job_id)
+        agent_game.answer(job_id, Answer(answer="Yes.").model_dump_json())
+        return "Done."
+
+    runs = summoned(answers)
+    agent_game.close(GAME)
+    call = asyncio.create_task(
+        llm.text_agent(Answer, role="game master").run("Is it dark?")
+    )
+    await asyncio.sleep(0.05)
+    assert not runs
+    assert await agent_game.next_job(GAME, wait=5) is None  # at once: closed
+
+    agent_game.open(GAME)
+    assert (await call).output.answer == "Yes."
+    assert len(runs) == 1
+
+
 async def test_a_run_stops_when_the_game_stops_waiting(agent_game, summoned):
     stopped = asyncio.Event()
 

@@ -48,15 +48,18 @@ async def next_job(
     game_id: str | None = None, wait_seconds: int = 30, job: int = 0, part: int = 1
 ) -> str:
     """Take the next job of any game an agent runs, or of game_id only, waiting
-    up to wait_seconds (30 at most) for one; or take job, the one you were
+    up to wait_seconds (300 at most) for one; or take job, the one you were
     summoned for. A long job comes in parts: with job and part, read part
-    number part of a job you took."""
+    number part of a job you took. While nobody has game_id open, says the
+    table is closed."""
     if part > 1:
         if not job:
             raise ValueError("Give the job whose part you want")
         brief = game_flow.gm_chair().brief(job)
     else:
         taken = await game_flow.gm_chair().next_job(game_id, wait_seconds, job)
+        if taken is None and game_id and game_flow.table_closed(game_id):
+            return game_flow.TABLE_CLOSED
         if taken is None:
             return "No job yet: the players are thinking. Call next_job again."
         job, brief = taken.id, taken.brief()

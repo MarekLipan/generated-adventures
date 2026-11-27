@@ -23,6 +23,11 @@ stops without answering is summoned again, SUMMON_TRIES times in all, and then
 the job fails with what went wrong. When the game stops waiting for a job, its
 run is stopped too.
 
+A closed game (nobody has it open: see webapp/services/game_flow.py) summons
+nobody: its jobs wait, and next_job for it says so at once. A run already
+writing finishes its job. When the game is open again, its waiting jobs
+summon Claude.
+
 A job's tools (the game master's dice) run here when the agent calls them, and
 their results go straight back to it, so a job is one request and one reply.
 """
@@ -54,8 +59,8 @@ from . import game_log
 LEASE = 300  # seconds
 # How often a waiting job checks on its agent.
 CHECK_EVERY = 1.0  # seconds
-# How long next_job waits for work before telling the agent to ask again.
-MAX_WAIT = 30  # seconds
+# How long next_job may wait for work before telling the agent to ask again.
+MAX_WAIT = 300  # seconds
 # How often a job summons Claude before it fails.
 SUMMON_TRIES = 3
 
@@ -106,14 +111,27 @@ class Chair:
         self.games: set[str] = set()  # games whose game master is an agent
         self.summoned: set[str] = set()  # of those, games that summon Claude
         self.summon: Summon | None = None  # set by the app when it starts
+        self.closed: set[str] = set()  # games nobody has open
         self._jobs: dict[int, Job] = {}
         self._ids = itertools.count(1)
         self._conversations: dict[int, str] = {}  # job -> its run's conversation
         self._runs: set[asyncio.Task[None]] = set()  # runs still going
+        self._run_of: dict[int, asyncio.Task[None]] = {}  # job -> its run
 
     def runs(self, game_id: str | None) -> bool:
         """Whether this game's jobs come to the chair."""
         return game_id is not None and game_id in self.games
+
+    def close(self, game_id: str) -> None:
+        """Nobody has the game open: its jobs summon nobody."""
+        self.closed.add(game_id)
+
+    def open(self, game_id: str) -> None:
+        """The game is open again: its waiting jobs summon Claude."""
+        self.closed.discard(game_id)
+        for job in list(self._jobs.values()):
+            if job.game_id == game_id and not job.taken:
+                self._summon_for(job)
 
     # --- The agent's side ---
 
@@ -128,6 +146,8 @@ class Chair:
                 raise ValueError(f"Job {job_id} isn't waiting for an agent")
         until = time.monotonic() + min(wait, MAX_WAIT)
         while True:
+            if game_id in self.closed:
+                return None
             job = next(
                 (
                     j
@@ -194,11 +214,7 @@ class Chair:
 
         async def ask_the_agent(messages: list[ModelMessage], info: AgentInfo):
             job = self._post(messages, info, output_type, tools)
-            run = None
-            if self.summon is not None and job.game_id in self.summoned:
-                run = asyncio.create_task(self._summon(job, self.summon))
-                self._runs.add(run)
-                run.add_done_callback(self._runs.discard)
+            self._summon_for(job)
             try:
                 while True:
                     try:
@@ -211,6 +227,7 @@ class Chair:
                             job.taken = False  # its agent went quiet: requeue
             finally:
                 self._jobs.pop(job.id, None)  # answered, failed or given up on
+                run = self._run_of.pop(job.id, None)
                 if run is not None and not job.reply.done():
                     run.cancel()  # a run that answered finishes on its own
             return ModelResponse(
@@ -224,6 +241,19 @@ class Chair:
             model_name=self.model_name,
             profile=ModelProfile(supports_json_schema_output=True),
         )
+
+    def _summon_for(self, job: Job) -> None:
+        """Summon Claude for a job of a game that summons it, unless the game is
+        closed or a run is on it already."""
+        game = job.game_id
+        if self.summon is None or game not in self.summoned or game in self.closed:
+            return
+        if job.id in self._run_of:
+            return
+        run = asyncio.create_task(self._summon(job, self.summon))
+        self._run_of[job.id] = run
+        self._runs.add(run)
+        run.add_done_callback(self._runs.discard)
 
     async def _summon(self, job: Job, summon: Summon) -> None:
         """Summon Claude for ``job`` until it answers, or fail the job."""

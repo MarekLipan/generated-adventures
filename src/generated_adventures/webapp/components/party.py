@@ -7,6 +7,7 @@ from generated_adventures.webapp.services import game_flow
 
 from .adventure import start_adventure
 from .character_display import render_character_cards
+from .keep_open import keep_open
 
 logger = logging.getLogger(__name__)
 
@@ -14,6 +15,7 @@ logger = logging.getLogger(__name__)
 def show_character_overview(main_container, game_id: str):
     """Display the selected party and provide a button to start the adventure."""
     logger.info(f"show_character_overview called for game {game_id}")
+    keep_open(game_id, main_container)
     main_container.clear()
     game_state = game_flow.get_game_state(game_id)
     if not game_state:
