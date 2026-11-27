@@ -26,7 +26,6 @@ dependencies = [
 [project.scripts]
 adventures = "generated_adventures.webapp.cli:main"
 adventures-image-server = "generated_adventures.image_server:main"
-adventures-desk = "generated_adventures.mcp_desk:main"
 
 [build-system]
 requires = ["hatchling>=1.27"]

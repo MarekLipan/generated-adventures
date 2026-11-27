@@ -10,8 +10,10 @@ it is a development tool, like the story graph viewer. It never returns pictures
 or photo paths: scene pictures are made from player photos, which stay on this
 machine.
 
-Run it with ``uv run adventures-desk`` (stdio). The project's ``.mcp.json``
-registers it for Claude Code.
+Run it with ``uv run python -m generated_adventures.mcp_desk`` (stdio). The
+project's ``.mcp.json`` registers it for Claude Code. It has no console script:
+on Windows a running ``.exe`` launcher is locked, so ``uv run`` could not
+reinstall the project after a version bump while the desk is open.
 """
 
 import json

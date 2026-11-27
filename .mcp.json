@@ -3,7 +3,7 @@
     "adventures-desk": {
       "type": "stdio",
       "command": "uv",
-      "args": ["run", "--quiet", "adventures-desk"]
+      "args": ["run", "--quiet", "python", "-m", "generated_adventures.mcp_desk"]
     }
   }
 }

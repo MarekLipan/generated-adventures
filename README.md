@@ -228,7 +228,9 @@ picks it up from `.mcp.json`; ask it "why did the game master let the party cros
 the bridge in scene 7?" and it reads the scene's full record, the story graph at
 that scene and the exact model prompts and replies, from your saves or the
 eval's. It is read-only and text only, and it shows spoilers. Run it by hand
-with `uv run adventures-desk`.
+with `uv run python -m generated_adventures.mcp_desk`. It runs as a module, not
+a console script: on Windows a running `.exe` launcher is locked, and `uv run`
+fails to reinstall the project after a version bump while the desk is open.
 
 ```
 src/generated_adventures/
