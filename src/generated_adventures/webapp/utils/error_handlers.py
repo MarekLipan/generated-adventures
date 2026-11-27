@@ -72,8 +72,5 @@ def show_loading(
             ui.label(title).classes("text-h5 mb-4")
             ui.spinner(size="lg")
             ui.label(message).classes("loading-message mt-4")
-            if game_flow.agent_is_game_master(game_id):
-                ui.label(
-                    "🪑 The game master is an agent: the game waits for one at "
-                    "the game master's chair (/gm/mcp)."
-                ).classes("loading-message mt-2")
+            if note := game_flow.game_master_note(game_id):
+                ui.label(note).classes("loading-message mt-2")

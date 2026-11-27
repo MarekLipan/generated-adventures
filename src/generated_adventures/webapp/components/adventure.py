@@ -459,11 +459,8 @@ def _render_turn(game_id: str, scene, render_scene) -> None:
                     ui.label("🎲 The game master is writing the next scene...").classes(
                         "loading-message"
                     )
-                    if game_flow.agent_is_game_master(game_id):
-                        ui.label(
-                            "🪑 The game master is an agent at the game master's "
-                            "chair (/gm/mcp)."
-                        ).classes("loading-message")
+                    if note := game_flow.game_master_note(game_id):
+                        ui.label(note).classes("loading-message")
             return
         for name, field in fields.items():
             move = game_flow.given_move(game_id, name)

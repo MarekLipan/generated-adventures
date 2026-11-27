@@ -1030,9 +1030,17 @@ def gm_chair() -> chair.Chair:
     return chair.GAME_MASTER
 
 
-def agent_is_game_master(game_id: str | None) -> bool:
-    """Whether this game's game master is an agent in the game master's chair."""
-    return chair.GAME_MASTER.runs(game_id)
+def game_master_note(game_id: str | None) -> str | None:
+    """What the page says while an agent game master works, or None."""
+    state = game.get_game_state(game_id) if game_id else None
+    if state is None or state.game_master == "built-in":
+        return None
+    if state.game_master == "claude":
+        return "🪑 Claude is the game master: the game has summoned it to write this."
+    return (
+        "🪑 The game master is an outside agent: the game waits for one at the "
+        "game master's chair (/gm/mcp)."
+    )
 
 
 # --- Failures ---------------------------------------------------------------------

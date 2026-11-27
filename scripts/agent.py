@@ -2,7 +2,6 @@
 """Start a Claude Code session that plays one role at a Generated Adventures
 table, and can reach nothing but that role's MCP server.
 
-    uv run python scripts/agent.py gm      # the game master's chair
     uv run python scripts/agent.py hero    # a hero's seat: one session per hero
     uv run python scripts/agent.py hero --model haiku --url http://192.168.1.5:8000
 
@@ -12,7 +11,8 @@ The guardrails, so an agent learns only what its role may know:
   read the saves, logs or scenario files, which hold the plot, open the web UI,
   or add itself another server.
 - Only its role's MCP server (``--strict-mcp-config``): not the desk, not your
-  plugins' servers, and a hero never gets the game master's chair.
+  plugins' servers, and never the game master's chair. (The game summons
+  Claude as its game master itself: see core/claude_code.py.)
 - Only that server's tools are allowed, and ``--permission-mode dontAsk``
   refuses anything else without asking you.
 - It starts in its own folder outside the project
@@ -38,19 +38,11 @@ FOLDERS = Path.home() / ".generated-adventures" / "agents"
 class Role:
     server: str  # the MCP server's name, the prefix of its tools
     path: str  # where the app serves it
-    model: str  # the game master writes the scenes; a hero only plays one
+    model: str
     prompt: str  # what the session is asked to do when it starts
 
 
 ROLES = {
-    "gm": Role(
-        "adventures-gm",
-        "/gm/mcp",
-        "opus",
-        "Take the game master's chair at the Generated Adventures table and keep "
-        "it. Call next_job again and again; do each job and answer it. When there "
-        "is no job, keep waiting: don't stop until I tell you to.",
-    ),
     "hero": Role(
         "adventures-seat",
         "/seat/mcp",

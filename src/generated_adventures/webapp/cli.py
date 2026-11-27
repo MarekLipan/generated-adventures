@@ -22,8 +22,10 @@ def main() -> None:
 
     import uvicorn  # deferred so `--help` doesn't pay for the import
 
-    # The MCP endpoints check request hosts against the host they serve on.
+    # The MCP endpoints check request hosts against the host they serve on, and
+    # Claude, summoned by the game, reaches them at the app's own address.
     os.environ["ADVENTURES_HOST"] = args.host
+    os.environ["ADVENTURES_PORT"] = str(args.port)
 
     package_dir = pathlib.Path(__file__).resolve().parents[1]
     uvicorn.run(

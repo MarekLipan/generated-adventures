@@ -20,9 +20,10 @@ HeroAge = Literal["young", "adult", "middle-aged", "older", "unspecified"]
 # Who plays a hero: a person in the browser, the game's own AI player (the text
 # model), or an outside agent at the hero's seat over MCP.
 PlayedBy = Literal["person", "ai", "agent"]
-# Who runs the game: the game's own game master (the text model), or an outside
-# agent in the game master's chair over MCP.
-GameMasterBy = Literal["built-in", "agent"]
+# Who runs the game: the game's own game master (the text model), Claude
+# summoned by the game for each job, or an outside agent in the game master's
+# chair over MCP.
+GameMasterBy = Literal["built-in", "claude", "agent"]
 
 
 class InventoryItem(BaseModel):
@@ -496,7 +497,8 @@ class Game(BaseModel):
     )
     game_master: GameMasterBy = Field(
         "built-in",
-        description="Who runs the game: the built-in game master or an agent",
+        description="Who runs the game: the built-in game master, Claude "
+        "summoned by the game, or an outside agent",
     )
     scenario_id: str | None = Field(
         None, description="ID of the ScenarioTemplate being played"

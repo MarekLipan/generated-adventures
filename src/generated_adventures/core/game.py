@@ -86,8 +86,10 @@ def load_game(game_id: str) -> Game | None:
 
 def _open(game: Game) -> None:
     games[game.id] = game
-    if game.game_master == "agent":
+    if game.game_master != "built-in":
         chair.GAME_MASTER.games.add(game.id)
+    if game.game_master == "claude":
+        chair.GAME_MASTER.summoned.add(game.id)
 
 
 def select_scenario_for_game(game_id: str, scenario_id: str):

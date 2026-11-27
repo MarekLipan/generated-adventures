@@ -4,6 +4,7 @@ model's. The `gm_chair`, `table` and `no_rendering` fixtures are in
 tests/conftest.py."""
 
 import asyncio
+import re
 
 import pytest
 from pydantic import BaseModel
@@ -25,6 +26,26 @@ def agent_game(gm_chair):
     gm_chair.games.add(GAME)
     with game_log.for_game(GAME):
         yield gm_chair
+
+
+@pytest.fixture
+def summoned(agent_game):
+    """Claude is summoned for the game's jobs. Call it with what a run does with
+    its job's id; returns the runs: (prompt, conversation, resumed)."""
+    agent_game.summoned.add(GAME)
+    runs: list[tuple[str, str, bool]] = []
+
+    def summon_with(act):
+        async def summon(prompt: str, conversation: str, resume: bool) -> str:
+            runs.append((prompt, conversation, resume))
+            found = re.search(r"next_job\(job=(\d+)\)", prompt)
+            assert found
+            return await act(int(found.group(1)))
+
+        agent_game.summon = summon
+        return runs
+
+    return summon_with
 
 
 async def take(seat: chair.Chair) -> chair.Job:
@@ -101,6 +122,85 @@ async def test_a_job_whose_agent_goes_quiet_goes_to_the_next_agent(
     assert (await run).output.answer == "Barred shut."
 
 
+async def test_claude_is_summoned_for_a_job_and_resumes_for_its_follow_up(
+    agent_game, summoned
+):
+    async def answers(job_id: int) -> str:
+        job = await agent_game.next_job(job_id=job_id)
+        assert job is not None
+        agent_game.answer(job.id, Answer(answer=f"Reply {job.id}.").model_dump_json())
+        return "Done."
+
+    runs = summoned(answers)
+    agent = llm.text_agent(Answer, role="game master")
+    plot = await agent.run("Write the plot.")
+    fixed = await agent.run("Fix a clue.", message_history=plot.all_messages())
+    other = await agent.run("Is the gate open?")
+
+    assert [r.output.answer for r in (plot, fixed, other)] == [
+        "Reply 1.",
+        "Reply 2.",
+        "Reply 3.",
+    ]
+    (_, first, resumed_first), (_, second, resumed), (_, third, _) = runs
+    assert not resumed_first and resumed and second == first  # the same run's
+    assert third != first  # a new job starts a new conversation
+
+
+async def test_a_run_that_answered_finishes_on_its_own(agent_game, summoned):
+    finished = asyncio.Event()
+
+    async def answers_then_wraps_up(job_id: int) -> str:
+        await agent_game.next_job(job_id=job_id)
+        agent_game.answer(job_id, Answer(answer="Yes.").model_dump_json())
+        await asyncio.sleep(0.05)  # Claude saves its conversation and stops
+        finished.set()
+        return "Done."
+
+    summoned(answers_then_wraps_up)
+    await llm.text_agent(Answer, role="game master").run("Is it dark?")
+
+    await asyncio.wait_for(finished.wait(), 1)
+
+
+async def test_a_run_that_stops_without_answering_is_summoned_again(
+    agent_game, summoned
+):
+    async def gives_up(job_id: int) -> str:
+        await agent_game.next_job(job_id=job_id)
+        if len(runs) == 1:
+            raise RuntimeError("Claude stopped with an error: overloaded")
+        return "I could not decide."
+
+    runs = summoned(gives_up)
+    with pytest.raises(RuntimeError, match="answer job 1: I could not decide"):
+        await llm.text_agent(Answer, role="game master").run("Is it dark?")
+
+    assert len(runs) == chair.SUMMON_TRIES
+    assert len({conversation for _, conversation, _ in runs}) == chair.SUMMON_TRIES
+
+
+async def test_a_run_stops_when_the_game_stops_waiting(agent_game, summoned):
+    stopped = asyncio.Event()
+
+    async def works_on(job_id: int) -> str:
+        try:
+            await asyncio.Event().wait()
+        finally:
+            stopped.set()
+        return ""
+
+    runs = summoned(works_on)
+    call = asyncio.create_task(
+        llm.text_agent(Answer, role="game master").run("Write the scene.")
+    )
+    while not runs:
+        await asyncio.sleep(0.01)
+    call.cancel()
+
+    await asyncio.wait_for(stopped.wait(), 1)
+
+
 async def test_a_game_set_up_with_an_agent_game_master_uses_the_chair(
     gm_chair, monkeypatch
 ):
@@ -108,17 +208,19 @@ async def test_a_game_set_up_with_an_agent_game_master_uses_the_chair(
     monkeypatch.setattr(persistence, "save_game", lambda g: saved.update({g.id: g}))
     monkeypatch.setattr(persistence, "load_game", saved.get)
     agent_run = game.create_new_game(players=0, ai_companions=2, game_master="agent")
+    claude_run = game.create_new_game(players=1, game_master="claude")
     built_in = game.create_new_game(players=1)
-    assert gm_chair.runs(agent_run) and not gm_chair.runs(built_in)
+    games = (agent_run, claude_run, built_in)
 
     restarted = chair.Chair("game master")  # the app started again
-    monkeypatch.setattr(chair, "GAME_MASTER", restarted)
-    for game_id in (agent_run, built_in):
-        game.games.pop(game_id)
-        game.load_game(game_id)
-
-    assert restarted.runs(agent_run) and not restarted.runs(built_in)
-    for game_id in (agent_run, built_in):
+    for seat in (gm_chair, restarted):
+        monkeypatch.setattr(chair, "GAME_MASTER", seat)
+        for game_id in games:
+            game.games.pop(game_id, None)
+            game.load_game(game_id)
+        assert [seat.runs(g) for g in games] == [True, True, False]
+        assert seat.summoned == {claude_run}
+    for game_id in games:
         game.games.pop(game_id)
 
 

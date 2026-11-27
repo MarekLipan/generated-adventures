@@ -14,6 +14,15 @@ takes it, as long as that takes: the game has no other game master. A job whose
 agent goes quiet for LEASE seconds, or leaves, goes back in the queue for the
 next agent.
 
+In a game whose game master is Claude, summoned by the game, each job also
+summons Claude for it (``Chair.summon``, a run of Claude Code: see
+core/claude_code.py), which takes that job, answers it and stops. A follow-up
+job resumes the conversation of the run whose answer it follows up on, so the
+run has the prompt it answered; any other job starts a new one. A run that
+stops without answering is summoned again, SUMMON_TRIES times in all, and then
+the job fails with what went wrong. When the game stops waiting for a job, its
+run is stopped too.
+
 A job's tools (the game master's dice) run here when the agent calls them, and
 their results go straight back to it, so a job is one request and one reply.
 """
@@ -23,7 +32,8 @@ import inspect
 import itertools
 import json
 import time
-from collections.abc import Callable, Sequence
+import uuid
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 
 from pydantic import TypeAdapter, ValidationError, validate_call
@@ -46,6 +56,12 @@ LEASE = 300  # seconds
 CHECK_EVERY = 1.0  # seconds
 # How long next_job waits for work before telling the agent to ask again.
 MAX_WAIT = 30  # seconds
+# How often a job summons Claude before it fails.
+SUMMON_TRIES = 3
+
+# Summons Claude with a prompt, in a new conversation (its id) or resuming one
+# (resume=True); returns what the run said when it stopped.
+Summon = Callable[[str, str, bool], Awaitable[str]]
 
 
 @dataclass
@@ -88,8 +104,12 @@ class Chair:
     def __init__(self, role: str):
         self.role = role
         self.games: set[str] = set()  # games whose game master is an agent
+        self.summoned: set[str] = set()  # of those, games that summon Claude
+        self.summon: Summon | None = None  # set by the app when it starts
         self._jobs: dict[int, Job] = {}
         self._ids = itertools.count(1)
+        self._conversations: dict[int, str] = {}  # job -> its run's conversation
+        self._runs: set[asyncio.Task[None]] = set()  # runs still going
 
     def runs(self, game_id: str | None) -> bool:
         """Whether this game's jobs come to the chair."""
@@ -98,17 +118,23 @@ class Chair:
     # --- The agent's side ---
 
     async def next_job(
-        self, game_id: str | None = None, wait: float = MAX_WAIT
+        self, game_id: str | None = None, wait: float = MAX_WAIT, job_id: int = 0
     ) -> Job | None:
-        """Take the oldest job nobody has taken (of one game, if given), waiting
-        up to ``wait`` seconds for one."""
+        """Take the oldest job nobody has taken (of one game, if given), or job
+        ``job_id``, waiting up to ``wait`` seconds for one."""
+        if job_id:
+            wanted = self._jobs.get(job_id)
+            if wanted is None or wanted.taken:
+                raise ValueError(f"Job {job_id} isn't waiting for an agent")
         until = time.monotonic() + min(wait, MAX_WAIT)
         while True:
             job = next(
                 (
                     j
                     for j in self._jobs.values()
-                    if not j.taken and game_id in (None, j.game_id)
+                    if not j.taken
+                    and game_id in (None, j.game_id)
+                    and job_id in (0, j.id)
                 ),
                 None,
             )
@@ -164,6 +190,11 @@ class Chair:
 
         async def ask_the_agent(messages: list[ModelMessage], info: AgentInfo):
             job = self._post(messages, info, output_type, tools)
+            run = None
+            if self.summon is not None and job.game_id in self.summoned:
+                run = asyncio.create_task(self._summon(job, self.summon))
+                self._runs.add(run)
+                run.add_done_callback(self._runs.discard)
             try:
                 while True:
                     try:
@@ -176,6 +207,8 @@ class Chair:
                             job.taken = False  # its agent went quiet: requeue
             finally:
                 self._jobs.pop(job.id, None)  # answered, failed or given up on
+                if run is not None and not job.reply.done():
+                    run.cancel()  # a run that answered finishes on its own
             return ModelResponse(
                 parts=[TextPart(reply)],
                 model_name=self.model_name,
@@ -187,6 +220,30 @@ class Chair:
             model_name=self.model_name,
             profile=ModelProfile(supports_json_schema_output=True),
         )
+
+    async def _summon(self, job: Job, summon: Summon) -> None:
+        """Summon Claude for ``job`` until it answers, or fail the job."""
+        followed = self._conversations.pop(job.continues or 0, None)
+        prompt = (
+            f"Job {job.id} is waiting for you in the {self.role}'s chair. Take it "
+            f"with next_job(job={job.id}), do it as it says, and hand in your "
+            "reply with answer. Once your reply is accepted, you're done: stop."
+        )
+        said = ""
+        for _ in range(SUMMON_TRIES):
+            conversation = followed or str(uuid.uuid4())
+            self._conversations[job.id] = conversation
+            try:
+                said = await summon(prompt, conversation, followed is not None)
+            except (OSError, RuntimeError) as e:
+                said = str(e)
+            if job.reply.done():
+                return
+            job.taken = False  # back in the queue for the next run
+        if not job.reply.done():
+            job.reply.set_exception(
+                RuntimeError(f"Claude didn't answer job {job.id}: {said}")
+            )
 
     @property
     def model_name(self) -> str:

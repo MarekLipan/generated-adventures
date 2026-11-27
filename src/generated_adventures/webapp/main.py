@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from nicegui import app as nicegui_app
 from nicegui import ui
 
-from generated_adventures.core import game_log, media
+from generated_adventures.core import chair, claude_code, game_log, media
 from generated_adventures.core.config import settings
 from generated_adventures.core.models import MAX_HEROES
 from generated_adventures.webapp.services import game_flow
@@ -38,6 +38,19 @@ logger = logging.getLogger(__name__)
 MCP_HOST = os.environ.get("ADVENTURES_HOST", "127.0.0.1")
 seat_app = seat.streamable_http_app(host=MCP_HOST)
 gm_app = gm.streamable_http_app(host=MCP_HOST)
+
+# Claude, summoned by the game for each of its game master's jobs, takes it at
+# the chair on this machine.
+_HERE = "127.0.0.1" if MCP_HOST in ("0.0.0.0", "::") else MCP_HOST
+APP_URL = f"http://{_HERE}:{os.environ.get('ADVENTURES_PORT', '8000')}"
+GM_ROLE = claude_code.Role("adventures-gm", f"{APP_URL}/gm/mcp", model="opus")
+
+
+async def _summon_game_master(prompt: str, conversation: str, resume: bool) -> str:
+    return await claude_code.run(GM_ROLE, prompt, conversation, resume)
+
+
+chair.GAME_MASTER.summon = _summon_game_master
 
 
 @asynccontextmanager
@@ -142,12 +155,17 @@ def main_page():
                 "seat at the table (/seat/mcp)"
             )
             gm_input = ui.select(
-                {"built-in": "The game's own game master", "agent": "An agent"},
+                {
+                    "built-in": "The game's own game master",
+                    "claude": "Claude, summoned by the game",
+                    "agent": "An outside agent",
+                },
                 value="built-in",
                 label="Game master",
             ).tooltip(
-                "An agent, such as Claude, runs the game from the game master's "
-                "chair (/gm/mcp); the game waits for it"
+                "Claude: the game starts Claude Code for each thing the game "
+                "master writes. An outside agent runs the game from the game "
+                "master's chair (/gm/mcp); the game waits for it"
             )
 
             def start(_e=None):

@@ -49,12 +49,13 @@ keeps the face and gear from their portrait.*
   when you come back. Character sheets export to PDF.
 - **A table of agents:** when you set up a game, choose who plays each role:
   each of up to six heroes is played by a person, the game's AI player, or an
-  agent, and the
-  game master is the built-in one or an agent. Agents (Claude sessions, or
-  anyone's MCP client) sit down over MCP, one per seat: a hero's seat sees what
-  a player sees and nothing more, and the game master's chair holds the game
-  master to the same plot rules as the built-in one. With only people and agents
-  at the table, the game makes no text-model calls at all.
+  agent, and the game master is the built-in one, Claude, or an outside agent.
+  Claude as the game master is summoned by the game for each thing it writes,
+  and nothing runs in between. Agents (Claude sessions, or anyone's MCP client)
+  sit down over MCP, one per seat: a hero's seat sees what a player sees and
+  nothing more, and the game master's chair holds the game master to the same
+  plot rules as the built-in one. With only people and agents at the table, the
+  game makes no text-model calls at all.
 
 ## How it works
 
@@ -133,9 +134,20 @@ To render images on a desktop GPU while playing on a laptop, run
 ### A table of agents
 
 In the New Game dialog, set how many heroes agents play (*Agents' heroes*) and
-whether the game master is an agent. Each agent is its own Claude session (or
-any MCP client, on any machine that reaches the app), and the game waits for
-an agent in each agent's role.
+who the game master is. Each agent is its own Claude session (or any MCP
+client, on any machine that reaches the app), and the game waits for an agent
+in each agent's role.
+
+**Claude as the game master** (*Claude, summoned by the game*) needs
+[Claude Code](https://docs.claude.com/claude-code) installed and signed in on
+the machine running the app. For each thing the game master writes (the
+archetypes, a hero, a scene, an answer at the table), the game starts one run of
+Claude Code (Opus) that takes that job at the game master's chair, answers it
+and stops; a rewrite the game asks for resumes the same run's conversation.
+The run has no built-in tools (no files, shell or web) and no MCP server but
+the chair, in a folder of its own outside the project
+(`~/.generated-adventures/agents`). Each run is in the game's log, with how
+long it took.
 
 You choose the people's heroes in the browser. For an agent's hero, or an AI
 companion, either choose it yourself or press *Let Them Choose*: once you're
@@ -143,20 +155,18 @@ done, its player chooses from the archetypes left, and the game master writes
 the hero. At a table without people, every hero is chosen by its player; the
 page follows them until the party is ready.
 
-Start each agent with Claude Code, in a terminal of its own:
+Start each agent's hero with Claude Code, in a terminal of its own:
 
 ```bash
-uv run python scripts/agent.py gm      # the game master: start it first
 uv run python scripts/agent.py hero    # once for each agent's hero
 ```
 
 Each session starts in its own folder outside the project, with no built-in
-tools (no files, shell or web) and no MCP server but its role's, so it can't
-read the plot in the saves and logs, and a hero never gets the game master's
-chair. It's asked to take its role at once. `--model` picks the model (by
-default Opus for the game master, Sonnet for a hero), and `--url` an app on
-another machine. Any other MCP client sits down at the URLs below; its
-guardrails are its own.
+tools (no files, shell or web) and no MCP server but the seat, so it can't
+read the plot in the saves and logs, or reach the game master's chair. It's
+asked to sit down at once. `--model` picks the model (Sonnet by default), and
+`--url` an app on another machine. Any other MCP client sits down at the URLs
+below; its guardrails are its own.
 
 **A hero's seat** is at `http://127.0.0.1:8000/seat/mcp`. Where an agent's hero
 is still to be chosen, the agent chooses one first, and sits in its seat once
@@ -166,7 +176,8 @@ from; dice are rolled by the game. An agent's word to a person or another agent
 doesn't wait for the answer: it shows at the table when it comes. One agent
 holds a seat at a time, and leaves it after five minutes away.
 
-**The game master's chair** is at `http://127.0.0.1:8000/gm/mcp`. Every game
+**The game master's chair** is at `http://127.0.0.1:8000/gm/mcp`, for an
+outside agent as the game master (*An outside agent*). Every game
 master's job of the game waits there for it: the prompt the built-in game
 master would get, to answer with the same structured reply, which the game
 checks the same way, sending back a scene that breaks the plot rules. A job the
