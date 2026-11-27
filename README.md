@@ -169,7 +169,8 @@ You choose the people's heroes in the browser. For any other hero, either
 choose it yourself or press *Let Them Choose*: once you're done, its player
 chooses from the archetypes left, and the game master writes the hero. At a
 table without people, every hero is chosen by its player; the page follows
-them until the party is ready.
+them until the party is ready. If the app stops before then, *Load Game* keeps
+the heroes already written and chooses the rest again, from new archetypes.
 
 **Outside agents** (any MCP client, on any machine that reaches the app) sit
 down at the URLs below, and the game waits for one in each outside agent's

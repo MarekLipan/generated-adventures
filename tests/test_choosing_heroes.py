@@ -167,6 +167,50 @@ async def test_a_hero_that_failed_can_be_tried_again(setup, fake_llm):
     assert game_flow.seats_left_to_players(setup.id)[0].state == "writing"
 
 
+async def test_choosing_cut_off_by_a_restart_goes_on_for_the_missing_seats(
+    setup, make_character, ai_chooses
+):
+    # The app stopped with the second agent's hero saved, before the AI
+    # companion's (seat 1) and the first agent's (seat 2) were written.
+    clerk = make_character("Mira", archetype="The Clerk", played_by="agent")
+    setup.characters = [clerk]
+    assert game_flow.heroes_left_unchosen(setup.id)
+
+    await game_flow.offer_archetypes(setup.id)
+    assert not game_flow.heroes_left_unchosen(setup.id)
+    assert game_flow.next_seat_to_choose(setup.id) is None
+    assert [s.seat for s in game_flow.seats_left_to_players(setup.id)] == [1, 3]
+    assert "The Clerk" not in [a.name for a in game_flow.archetypes_left(setup.id)]
+
+    game_flow.open_choosing(setup.id)
+    await mcp_seat.choose_hero(setup.id, "Lamplighter", "male", "adult", ctx=AGENT)
+    await made(setup.id)
+
+    party = [(c.name, c.archetype, c.played_by) for c in setup.characters]
+    assert party == [  # in seat order, and nobody chosen twice
+        ("Hero 1", "The Smuggler", "ai"),
+        ("Mira", "The Clerk", "agent"),
+        ("Hero 3", "The Lamplighter", "agent"),
+    ]
+
+
+async def test_a_person_chooses_again_for_the_seats_a_restart_cut_off(
+    setup, make_character
+):
+    setup.players = 1  # a person, an AI companion, two agents
+    setup.characters = [make_character("Ash", played_by="person")]
+    await game_flow.offer_archetypes(setup.id)
+
+    assert game_flow.next_seat_to_choose(setup.id) == 2
+
+
+def test_a_party_that_was_finished_is_not_chosen_again(setup, make_character):
+    setup.ai_companions, setup.agent_heroes = 1, 0
+    assert not game_flow.heroes_left_unchosen(setup.id)  # no hero saved yet
+    setup.characters = [make_character("Ash", played_by="ai")]
+    assert not game_flow.heroes_left_unchosen(setup.id)
+
+
 async def test_list_tables_shows_heroes_for_agents_to_choose(setup, monkeypatch):
     monkeypatch.setattr(
         game_flow, "list_saved_games", lambda: [(setup.id, "The Tolls", "")]

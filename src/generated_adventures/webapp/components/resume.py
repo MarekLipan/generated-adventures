@@ -5,7 +5,11 @@ from nicegui import ui
 from generated_adventures.webapp.services import game_flow
 
 from .adventure import start_adventure
-from .hero_creation import continue_hero_creation, start_hero_creation
+from .hero_creation import (
+    choose_heroes,
+    continue_hero_creation,
+    start_hero_creation,
+)
 from .party import show_character_overview
 from .scenarios import show_scenarios
 
@@ -52,10 +56,15 @@ async def resume_game(main_container, game_id: str):
         await continue_hero_creation(main_container, game_id)
         return
 
+    # The app stopped while heroes were chosen: choose those still missing
+    if game_flow.heroes_left_unchosen(game_id):
+        await choose_heroes(main_container, game_id)
+        return
+
     # If we have characters selected, show party overview
     if game_state.characters:
         show_character_overview(main_container, game_id)
         return
 
     # If we have scenario but no characters, start hero creation
-    await start_hero_creation(main_container, game_id, scenario.name)
+    await start_hero_creation(main_container, game_id)

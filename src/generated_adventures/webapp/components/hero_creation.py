@@ -117,7 +117,7 @@ def _seat_heading(game_state, seat: int, verb: str) -> tuple[str, str]:
     )
 
 
-async def start_hero_creation(main_container, game_id: str, scenario_name: str):
+async def start_hero_creation(main_container, game_id: str):
     """Entry point: choose the art style, then build the party."""
     main_container.clear()
     with main_container:
@@ -140,19 +140,20 @@ async def start_hero_creation(main_container, game_id: str, scenario_name: str):
                         ui.button(
                             "Use This Style",
                             on_click=lambda _e=None, s=style_key: asyncio.create_task(
-                                _on_style_chosen(
-                                    main_container, game_id, scenario_name, s
-                                )
+                                _on_style_chosen(main_container, game_id, s)
                             ),
                         ).classes("w-full")
 
 
-async def _on_style_chosen(
-    main_container, game_id: str, scenario_name: str, art_style: str
-):
+async def _on_style_chosen(main_container, game_id: str, art_style: str):
     """Persist the chosen style, have the archetypes written, then choose heroes."""
     game_flow.set_art_style(game_id, art_style)
+    await choose_heroes(main_container, game_id)
 
+
+async def choose_heroes(main_container, game_id: str):
+    """Have the archetypes written, then choose the heroes the party still
+    needs: all of them, or those a restart of the app cut off."""
     show_loading(
         main_container,
         "🗺️ Preparing Heroes...",
@@ -169,7 +170,7 @@ async def _on_style_chosen(
             title="Error Preparing Heroes",
             message="Could not generate hero archetypes for this scenario.",
             retry_callback=lambda: asyncio.create_task(
-                _on_style_chosen(main_container, game_id, scenario_name, art_style)
+                choose_heroes(main_container, game_id)
             ),
         )
         return

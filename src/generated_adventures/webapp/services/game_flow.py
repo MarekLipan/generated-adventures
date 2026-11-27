@@ -263,7 +263,9 @@ _castings: dict[str, Casting] = {}
 
 async def offer_archetypes(game_id: str) -> list[GeneratedArchetype]:
     """The game master's archetypes for the game's scenario; the choosing of
-    heroes begins. Without people at the table, every seat's player chooses."""
+    heroes begins. Without people at the table, every seat's player chooses.
+    Heroes already saved keep their seats (choosing that a restart of the app
+    cut off goes on), and only the seats without one are chosen."""
     state = _state(game_id)
     scenario = game.get_scenario_from_game(game_id)
     with game_log.for_game(game_id):
@@ -273,10 +275,40 @@ async def offer_archetypes(game_id: str) -> list[GeneratedArchetype]:
             num_archetypes=max(5, state.heroes + 2),
             scale=(scenario.scale if scenario else "") or "any",
         )
-    casting = _castings[game_id] = Casting(archetypes)
+    casting = _castings[game_id] = Casting(archetypes, heroes=_saved_seats(state))
     if state.players == 0:
-        casting.theirs = set(range(1, state.heroes + 1))
+        casting.theirs = set(range(1, state.heroes + 1)) - casting.heroes.keys()
     return archetypes
+
+
+def heroes_left_unchosen(game_id: str) -> bool:
+    """Whether a game stopped while its heroes were chosen: some are saved, the
+    party isn't full, and its choosing is no longer under way."""
+    state = game.get_game_state(game_id)
+    return (
+        state is not None
+        and not state.scenes
+        and not choosing_heroes(game_id)
+        and 0 < len(state.characters) < state.heroes
+    )
+
+
+def _saved_seats(state: Game) -> dict[int, str]:
+    """The seats of the heroes saved so far. They are saved in the order they
+    were written, so each fills the first free seat of whoever plays it."""
+    seats: dict[int, str] = {}
+    for hero in state.characters:
+        seat = next(
+            (
+                s
+                for s in range(1, state.heroes + 1)
+                if s not in seats and state.played_by_at(s) == hero.played_by
+            ),
+            None,
+        )
+        if seat is not None:
+            seats[seat] = hero.name
+    return seats
 
 
 def choosing_heroes(game_id: str) -> bool:

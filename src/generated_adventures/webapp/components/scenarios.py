@@ -164,4 +164,4 @@ async def handle_scenario_selection(main_container, game_id: str, scenario_id: s
 
     # Proceed to art-style choice and photo-based hero creation
     logger.info("Proceeding to hero creation")
-    await start_hero_creation(main_container, game_id, scenario.name)
+    await start_hero_creation(main_container, game_id)
