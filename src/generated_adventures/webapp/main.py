@@ -120,6 +120,17 @@ async def _warm_up_models() -> None:
     asyncio.create_task(asyncio.to_thread(media.warm_up_models))
 
 
+def _count_row(label: str, hint: str, value: int) -> ui.number:
+    """A number of heroes in the New Game dialog, with its label beside it in full."""
+    with ui.row().classes("w-full items-center justify-between no-wrap"):
+        with ui.column().classes("gap-0"):
+            ui.label(label).classes("text-body1")
+            ui.label(hint).classes("text-sm fantasy-text-muted")
+        number = ui.number(value=value, min=0, max=MAX_HEROES, step=1, format="%d")
+        number.props(f'dense outlined aria-label="{label}"').classes("w-20")
+    return number
+
+
 @ui.page("/")
 def main_page():
     """Defines the user interface shell and delegates flow to component functions."""
@@ -143,50 +154,43 @@ def main_page():
 
     async def new_game_dialog():
         """Dialog for new game setup then launches scenario selection."""
-        with ui.dialog() as dialog, ui.card().classes("fantasy-panel"):
+        with (
+            ui.dialog() as dialog,
+            ui.card().classes("fantasy-panel w-full max-w-md"),
+        ):
             ui.label("⚔️ Begin Your Quest").classes("text-h5 mb-4")
-            players_input = ui.number(
-                label="Number of Players", value=1, min=0, max=MAX_HEROES
+            people = _count_row("Players", "Heroes you and your friends play", 1)
+            ai = _count_row("AI heroes", "Heroes the AI plays beside you", 0)
+            ui.label("Who runs the story and the AI heroes?").classes("text-body1 mt-2")
+            run_by = ui.radio(
+                {"claude": "Claude", "built-in": "Gemini"}, value="claude"
             )
-            companions_input = ui.number(
-                label="AI companions", value=0, min=0, max=MAX_HEROES
-            ).tooltip("Heroes played by the game's own AI player")
-            claude_input = ui.number(
-                label="Claude's heroes", value=0, min=0, max=MAX_HEROES
-            ).tooltip(
-                "Heroes Claude plays: the game starts Claude Code whenever one of "
-                "them has something to do"
-            )
-            agents_input = ui.number(
-                label="Outside agents' heroes", value=0, min=0, max=MAX_HEROES
-            ).tooltip(
-                "Heroes played by outside agents, each from its seat at the table "
-                "(/seat/mcp); the game waits for them"
-            )
-            gm_input = ui.select(
-                {
-                    "built-in": "The game's own game master",
-                    "claude": "Claude, summoned by the game",
-                    "agent": "An outside agent",
-                },
-                value="built-in",
-                label="Game master",
-            ).tooltip(
-                "Claude: the game starts Claude Code for each thing the game "
-                "master writes. An outside agent runs the game from the game "
-                "master's chair (/gm/mcp); the game waits for it"
-            )
+            run_by.props("inline color=amber")
+            with ui.expansion("Outside agents").classes("w-full"):
+                ui.label(
+                    "For AI agents of your own that connect to the game over MCP."
+                ).classes("text-sm fantasy-text-muted")
+                agents = _count_row("Their heroes", "One agent plays each hero", 0)
+                agent_gm = ui.checkbox("An outside agent runs the story")
 
             def start(_e=None):
-                fields = (players_input, companions_input, claude_input, agents_input)
-                counts = [int(i.value or 0) for i in fields]
+                counts = [int(i.value or 0) for i in (people, ai, agents)]
                 if not 1 <= sum(counts) <= MAX_HEROES:
                     ui.notify(
                         f"A party has 1 to {MAX_HEROES} heroes, whoever plays them.",
                         type="warning",
                     )
                     return
-                dialog.submit((*counts, gm_input.value))
+                by_claude = run_by.value == "claude"
+                dialog.submit(
+                    (
+                        counts[0],
+                        0 if by_claude else counts[1],
+                        counts[1] if by_claude else 0,
+                        counts[2],
+                        "agent" if agent_gm.value else run_by.value,
+                    )
+                )
 
             with ui.row().classes("gap-2 mt-4"):
                 ui.button("Start Adventure", on_click=start)

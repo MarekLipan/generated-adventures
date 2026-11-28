@@ -49,10 +49,10 @@ keeps the face and gear from their portrait.*
   seen for itself, so it never spoils the plot.
 - **Pick up later:** games save after every turn; a narrated recap catches you up
   when you come back. Character sheets export to PDF.
-- **A table of agents:** when you set up a game, choose who plays each role:
-  each of up to six heroes is played by a person, the game's AI player, Claude,
-  or an outside agent, and the game master is the built-in one, Claude, or an
-  outside agent. The game summons Claude when one of its roles has something to
+- **A table of agents:** when you set up a game, choose how many of its up to
+  six heroes are played by people, by the AI and by outside agents. Claude or
+  Gemini is the game master and plays the AI's heroes, or an outside agent is
+  the game master. The game summons Claude when one of its roles has something to
   do, and nothing runs in between. Outside agents (anyone's MCP client) sit down
   over MCP, one per seat. A hero's seat sees what a player sees and nothing
   more, and the game master's chair holds the game master to the same plot
@@ -135,16 +135,17 @@ To render images on a desktop GPU while playing on a laptop, run
 
 ### A table of agents
 
-In the New Game dialog, set how many heroes Claude plays (*Claude's heroes*)
-and how many outside agents play (*Outside agents' heroes*), and who the game
-master is.
+In the New Game dialog, set how many heroes people play and how many the AI
+plays, and whether Claude or Gemini runs the story and the AI's heroes. Under
+*Outside agents*, set how many heroes your own agents play, and whether one of
+them is the game master.
 
 **Claude** needs [Claude Code](https://docs.claude.com/claude-code) installed
 and signed in on the machine running the app. Nothing of Claude runs between
 the moments the game needs it; then the game starts one run of Claude Code,
 which does that one thing and stops:
 
-- **As the game master** (*Claude, summoned by the game*; Opus): one run for
+- **As the game master** (Opus): one run for
   each thing the game master writes (the archetypes, a hero, a scene, an answer
   at the table), which takes that job at the game master's chair and answers
   it. A rewrite the game asks for resumes the same run's conversation.
