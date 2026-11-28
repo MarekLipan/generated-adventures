@@ -383,6 +383,8 @@ def _render_turn(game_id: str, scene, render_scene) -> None:
     def give(moves: dict[str, str]) -> None:
         try:
             game_flow.give_moves(game_id, scene.id, moves)
+            if kind == "party_choice":  # a person chose: no need to ask again
+                game_flow.play_turn(game_id, scene.id)
         except game_flow.TurnTaken as e:
             ui.notify(str(e), type="info")
         except ValueError as e:
@@ -445,6 +447,14 @@ def _render_turn(game_id: str, scene, render_scene) -> None:
                     ),
                 ).classes("mt-4 mb-6 w-full")
         status = ui.label("").classes("loading-message")
+        with ui.row().classes("items-center gap-3 w-full") as going_on:
+            thinking = ui.spinner(size="md")
+            next_button = ui.button(
+                "Next scene ▶",
+                on_click=lambda: (game_flow.play_turn(game_id, scene.id), follow()),
+            ).classes("flex-grow text-lg next-scene")
+        # People confirm the next scene whenever somebody else moves too.
+        others_move = any(game_flow.played_by(game_id, n) != "person" for n in targets)
 
     def follow() -> None:
         """Bring the page up to date with the turn."""
@@ -504,7 +514,25 @@ def _render_turn(game_id: str, scene, render_scene) -> None:
             if name in retries:
                 retries[name].set_visibility(move is None and failed is not None)
         missing = game_flow.missing_moves(game_id)
-        status.text = f"Waiting for {', '.join(missing)}." if missing else ""
+        ready = game_flow.turn_ready(game_id)
+        # On a party choice the options are the buttons, until an agent has chosen.
+        going_on.set_visibility(
+            people_here and (ready or (kind != "party_choice" and others_move))
+        )
+        next_button.set_enabled(ready)
+        waiting_for_others = any(
+            game_flow.played_by(game_id, n) != "person" for n in missing
+        )
+        thinking.set_visibility(waiting_for_others)
+        if ready:
+            chosen = game_flow.given_move(game_id, targets[0])
+            status.text = (
+                f"The party's choice: {chosen}. Go on when you're ready."
+                if kind == "party_choice"
+                else "Every move is in. Go on when you're ready."
+            )
+        else:
+            status.text = f"Waiting for {', '.join(missing)}." if missing else ""
 
     timer = ui.timer(REFRESH_SECONDS, follow)
     follow()

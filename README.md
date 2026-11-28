@@ -38,6 +38,8 @@ keeps the face and gear from their portrait.*
   is an agent that plays its hero in character from what the party has seen (the
   scenes, the story map, the party's sheets), never the plot. Before it acts it
   may ask the game master a question or talk a plan over with another hero.
+- **Your pace:** when heroes played by the AI or an agent act beside yours, the
+  next scene waits until every move is in and you press *Next scene*.
 - **At the table:** between scenes, ask the game master about what your hero
   can see ("Is the window big enough to climb through?"). Its answers become
   part of the story. Questions are scarce: two to start, one more every three

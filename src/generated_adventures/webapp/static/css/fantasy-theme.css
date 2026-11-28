@@ -248,6 +248,19 @@ body { font-size: 16.5px; line-height: 1.6; }
 .q-field__native, .q-field__native::placeholder { color: var(--text) !important; }
 .q-field__label { color: var(--muted) !important; }
 
+/* ── Next scene: gray until every move is in, then lit ────────────────────── */
+.q-btn.next-scene.disabled {
+  background: #3a3834 !important;
+  color: #8b867c !important;
+  filter: grayscale(1);
+  opacity: .6 !important;
+}
+.q-btn.next-scene:not(.disabled) {
+  background: linear-gradient(180deg, #8fc25f, #4f8a35) !important;
+  color: #10200a !important;
+  box-shadow: 0 0 18px rgba(143,194,95,.55);
+}
+
 /* ── Expansion (backstory toggle) ─────────────────────────────────────────── */
 .q-expansion-item {
   border: 1px solid var(--bronze);

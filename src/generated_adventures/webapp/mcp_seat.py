@@ -413,6 +413,8 @@ def _status(game_id: str) -> str:
         return f"Writing the next scene failed: {hint} take_turn again to retry."
     if game_flow.turn_playing(game_id):
         return "Every hero has moved: the game master is writing the next scene."
+    if game_flow.turn_ready(game_id):
+        return "Every hero has moved: the people go on when they are ready."
     return ""
 
 
@@ -421,6 +423,11 @@ def _turn_status(game_id: str, given: dict[str, str]) -> str:
     missing = game_flow.missing_moves(game_id)
     if missing:
         return f"Your move is in ({said}). The turn waits for {', '.join(missing)}."
+    if game_flow.turn_ready(game_id):
+        return (
+            f"Your move is in ({said}). Every hero has moved: the people at the "
+            "table go on to the next scene when they are ready."
+        )
     return (
         f"Your move is in ({said}). Every hero has moved: the game master is "
         "writing the next scene. Look with wait_seconds to see it."

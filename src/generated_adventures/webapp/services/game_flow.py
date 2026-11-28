@@ -600,9 +600,11 @@ def ai_heroes(game_id: str, targets: list[str]) -> list[str]:
 # A turn waits for a move from every hero the prompt is for: a person's from the
 # browser, an agent's from its seat (mcp_seat), an AI companion's from the game's
 # AI player, which starts once someone is at the table. A party choice needs one
-# answer. The last move in plays the turn, as a task that belongs to the game, so
-# every page and agent watching sees it end, and the moves stay for a retry if
-# writing the next scene fails. Nothing here waits for a browser tab.
+# answer. The last move in plays the turn; but when people are at the table and
+# someone else moved too, it waits for a person to go on (play_turn), so they can
+# hear the scene out and read the moves. It plays as a task that belongs to the
+# game, so every page and agent watching sees it end, and the moves stay for a
+# retry if writing the next scene fails. Nothing here waits for a browser tab.
 
 
 @dataclass
@@ -680,9 +682,35 @@ def give_moves(game_id: str, scene_id: int, moves: dict[str, str]) -> None:
             if move.strip():
                 turn.moves[target] = move.strip()
     if _kind(scene) == "party_choice" or all(t in turn.moves for t in targets):
-        _play(game_id, turn, _kind(scene), targets)
+        if not _people_go_on(game_id, targets):
+            _play(game_id, turn, _kind(scene), targets)
     else:
         open_turn(game_id)  # the AI companions may not have started yet
+
+
+def _people_go_on(game_id: str, targets: list[str]) -> bool:
+    """Whether a turn with every move in waits for a person to go on: people
+    are at the table, and not all of its moves are theirs. A party choice
+    with people there is made by one of the party, for all of it."""
+    state = game.get_game_state(game_id)
+    people = any(c.played_by == "person" for c in state.characters) if state else False
+    return people and any(played_by(game_id, t) != "person" for t in targets)
+
+
+def turn_ready(game_id: str) -> bool:
+    """Whether every move is in and the turn waits for a person to go on."""
+    turn = _turn(game_id)
+    return bool(
+        turn and turn.moves and turn.playing is None and not missing_moves(game_id)
+    )
+
+
+def play_turn(game_id: str, scene_id: int) -> None:
+    """A person goes on to the next scene, once every move is in."""
+    turn = _turn(game_id)
+    scene = game.get_current_scene(game_id)
+    if turn and scene and turn.scene == scene_id and turn_ready(game_id):
+        _play(game_id, turn, _kind(scene), prompt_targets(game_id))
 
 
 def retry_turn(game_id: str) -> None:

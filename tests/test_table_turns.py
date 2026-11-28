@@ -57,6 +57,11 @@ async def test_a_persons_move_and_an_ai_companions_make_one_turn(
     actions, _ = writes
 
     game_flow.give_moves(table.id, 6, {"Mira Quill": "I distract Joss."})
+    assert await game_flow.next_scene(table.id, after=6, wait=0.5) is None
+    assert game_flow.turn_ready(table.id) and not actions  # a person goes on
+
+    game_flow.play_turn(table.id, 6)
+    game_flow.play_turn(table.id, 6)  # a second page's click plays nothing more
     assert await game_flow.next_scene(table.id, after=6, wait=2) is not None
 
     assert actions == [
@@ -81,6 +86,43 @@ async def test_a_party_with_no_people_or_agents_makes_its_own_choice(
     assert await game_flow.next_scene(table.id, after=6, wait=2) is not None
 
     assert len(actions) == 1 and actions[0] in options
+
+
+async def test_people_cannot_go_on_before_every_move_is_in(table, writes):
+    actions, _ = writes
+    table.characters[1].played_by = "agent"
+    game_flow.give_moves(table.id, 6, {"Mira Quill": "I wait."})
+
+    game_flow.play_turn(table.id, 6)
+
+    assert not game_flow.turn_ready(table.id) and not actions
+
+
+async def test_a_turn_of_only_peoples_moves_plays_at_once(table, scripted, writes):
+    scripted([])
+    actions, _ = writes
+    table.scenes[-1].prompt = PromptType(
+        type="action", prompt_text="Mira?", target_character="Mira Quill"
+    )
+    game_flow.give_moves(table.id, 6, {"Mira Quill": "I wait."})
+    assert await game_flow.next_scene(table.id, after=6, wait=2) is not None
+    assert len(actions) == 1
+
+
+async def test_an_agents_party_choice_waits_for_the_people(table, scripted, writes):
+    scripted([])
+    actions, _ = writes
+    table.characters[1].played_by = "agent"
+    table.scenes[-1].prompt = PromptType(
+        type="party_choice", prompt_text="What now?", options=["Wait", "Search"]
+    )
+    game_flow.give_moves(table.id, 6, {"Bran Holt": "Search"})
+    assert game_flow.turn_ready(table.id) and not actions
+
+    game_flow.give_moves(table.id, 6, {"Mira Quill": "Wait"})  # a person overrules
+    game_flow.play_turn(table.id, 6)
+    assert await game_flow.next_scene(table.id, after=6, wait=2) is not None
+    assert actions == ["Wait"]
 
 
 async def test_a_failed_scene_keeps_the_moves_for_a_retry(table, scripted, writes):
