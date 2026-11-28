@@ -102,6 +102,18 @@ async def test_a_leaked_secret_is_asked_for_again_once_before_rendering(
     assert scene.graph_log.violations == []
 
 
+async def test_a_scene_too_long_to_listen_to_is_shortened_once(
+    fake_llm, renders, brinewater
+):
+    prompts = _replies(fake_llm, _scene("word " * 400), _scene("Joss nods."))
+
+    scene = await game.advance_scene(brinewater.id, "Mira waits.")
+
+    assert len(prompts) == 2 and "400 words long" in prompts[1]
+    assert scene is not None and scene.text == "Joss nods."
+    assert renders == [7]
+
+
 async def test_a_still_leaking_retry_keeps_the_text_but_not_the_graph_change(
     fake_llm, renders, brinewater
 ):

@@ -726,6 +726,13 @@ Return your response in this JSON structure (ALL FIELDS REQUIRED):
   "summary": "One sentence on what happened in this scene"
 }
 
+SCENE LENGTH (players listen to every word of scene_text):
+- Aim for 90-140 words, or 150-200 for the opening scene or the end of the adventure.
+- One beat per scene: what the players' action led to, one or two telling details, at most three
+  short lines of speech, then stop where the players decide. Don't give every hero and bystander a
+  gesture, and don't repeat what players already know.
+- The rules above on clues, counts and character changes still hold: say them briefly.
+
 NARRATION VOICE & RHYTHM (scene_text is read aloud by a text-to-speech narrator):
 - The narrator's phrasing comes ENTIRELY from your punctuation and sentence shape, so shape it on purpose:
   * Vary sentence length — mix short, punchy sentences with longer, flowing ones.
@@ -808,10 +815,27 @@ IMPORTANT - RELATIONSHIP BETWEEN location_reference AND visual_description:
 """.replace("<<SHOT MENU>>", shot_menu())
 
 
+#: Words a scene may have before it is sent back to be shortened: an ordinary one,
+#: and the opening or the last. Above what the prompt aims for, so few are sent back.
+SCENE_MAX_WORDS = 190
+LONG_SCENE_MAX_WORDS = 260
+
+
+def scene_length_problem(text: str, long: bool) -> str | None:
+    """What to tell the writer of a scene that is too long to listen to."""
+    words, most = len(text.split()), LONG_SCENE_MAX_WORDS if long else SCENE_MAX_WORDS
+    if words <= most:
+        return None
+    return (
+        f"scene_text is {words} words long and players listen to all of it: "
+        f"tell it in under {most} words, and shorten narration_segments to match."
+    )
+
+
 def build_scene_correction(problems: list[str]) -> str:
     """Asks for a scene again after the game found rule problems in it."""
     listed = "\n".join(f"- {p}" for p in problems)
-    return f"""The game checked your scene against the plot and found problems the players would read:
+    return f"""The game checked your scene and found problems the players would read:
 {listed}
 
 Write the scene again, answering the same player action, so that none of this happens:

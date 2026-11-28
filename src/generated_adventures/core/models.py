@@ -830,7 +830,7 @@ class GeneratedScene(BaseModel):
 
     scene_text: str = Field(
         ...,
-        description="The narrative text of the scene, describing what happens, what the players see, hear, and experience. Should be vivid and engaging.",
+        description="The narrative text of the scene, describing what happens, what the players see, hear, and experience. Vivid but short: it is read aloud, so keep to the SCENE LENGTH rules.",
     )
     visual_description: str = Field(
         ...,

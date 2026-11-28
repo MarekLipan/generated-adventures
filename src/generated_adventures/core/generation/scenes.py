@@ -38,6 +38,7 @@ from ..prompts import (
     format_existing_assets,
     format_existing_locations,
     hero_age,
+    scene_length_problem,
     scene_scale_section,
 )
 from ..shots import recent_shots_note
@@ -265,8 +266,8 @@ async def _run_scene(
     """Ask the LLM for a scene and turn its reply into a playable scene.
 
     Shared by the opening and every later scene. ``review`` checks what the scene
-    reports it changed; if it finds problems the players would read, the scene is
-    asked for once more with those problems, before anything is rendered. Then the
+    reports it changed; if it finds problems the players would read, or the scene is
+    too long to listen to, it is asked for once more with those problems, before anything is rendered. Then the
     party's changes are applied, the location and assets resolved, and the image
     and narration rendered in parallel.
     """
@@ -274,8 +275,11 @@ async def _run_scene(
     result = await call_with_retries(agent.run, prompt)
     generated = result.output
     problems = review(_report(generated, existing_locations)) if review else []
+    long = label == "Opening" or generated.game_status != "ongoing"
+    if too_long := scene_length_problem(generated.scene_text, long):
+        problems = [*problems, too_long]
     if problems:
-        logger.info(f"Scene {scene_id} broke the plot rules, asking again: {problems}")
+        logger.info(f"Scene {scene_id} needs changes, asking again: {problems}")
         try:
             retry = await call_with_retries(
                 agent.run,
@@ -516,7 +520,7 @@ REMEMBER: This is the first thing players experience. They need to understand:
 
 {build_scene_generation_prompt_rules()}
 
-Make the scene immersive, clear, and exciting!
+Make the scene immersive, clear, exciting, and short!
 """
 
     return await _run_scene(
