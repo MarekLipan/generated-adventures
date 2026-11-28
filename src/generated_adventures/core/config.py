@@ -81,8 +81,8 @@ class Settings(BaseSettings):
     # The step-distilled model is trained for 16 steps.
     FLUX3_NUM_INFERENCE_STEPS: int = 16
     # On CUDA, "nf4" loads the transformer and text encoder in 4 bits
-    # (bitsandbytes), which fits a 10 GB card: ~6 GB peak, ~50 s per 1024x768
-    # scene with two references on an RTX 3080. "none" loads bf16 (needs ~31 GB
+    # (bitsandbytes), which fits a 10 GB card: ~7 GB reserved, ~80 s per 1280x960
+    # scene with three references on an RTX 3080. "none" loads bf16 (needs ~31 GB
     # without offload). Other devices always load bf16.
     FLUX3_QUANTIZATION: Literal["none", "nf4"] = "nf4"
 
@@ -93,8 +93,8 @@ class Settings(BaseSettings):
 
     # Output resolution as (width, height); must stay divisible by 16. The shot
     # boxes in core/shots.py are laid out for the 4:3 scene.
-    IMAGE_SCENE_WIDTH: int = 1024
-    IMAGE_SCENE_HEIGHT: int = 768
+    IMAGE_SCENE_WIDTH: int = 1280
+    IMAGE_SCENE_HEIGHT: int = 960
     IMAGE_PORTRAIT_WIDTH: int = 768
     IMAGE_PORTRAIT_HEIGHT: int = 1024
 

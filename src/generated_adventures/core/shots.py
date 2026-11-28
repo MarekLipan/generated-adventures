@@ -8,7 +8,7 @@ here rather than from boxes the LLM invents, which tend to line everyone up side
 by side at the same size.
 
 Boxes are [top, left, bottom, right] on a 0-1000 grid stretched over the
-1024x768 scene, as FLUX 3 expects. A box may run off the frame edge (0 or 1000)
+1280x960 scene, as FLUX 3 expects. A box may run off the frame edge (0 or 1000)
 to crop a figure that is close to the camera.
 
 To add a shot: add its name to ShotName and an entry to SHOTS. The writer's
@@ -67,15 +67,16 @@ SHOTS: dict[str, Shot] = {
         slots=(
             Slot(
                 "the main figure",
-                (640, 380, 900, 470),
-                "small, in the lower part of the frame",
+                (430, 300, 960, 500),
+                "full figure, in the middle distance, face clearly visible",
             ),
-            Slot("a companion", (650, 480, 900, 560), "small, beside them"),
+            Slot("a companion", (420, 510, 960, 700), "full figure, beside them"),
         ),
-        extra=(650, 570, 900, 640),
-        extra_step=80,
-        extra_note="small, with the others",
-        figures="0-4 small figures",
+        # On the right, then on the left. Smaller figures get smeared faces.
+        extra=(430, 710, 960, 890),
+        extra_step=-600,
+        extra_note="full figure, with the others",
+        figures="0-4 figures",
     ),
     "looming_threat": Shot(
         when="a confrontation where one side dominates: a foe blocks the way, a "

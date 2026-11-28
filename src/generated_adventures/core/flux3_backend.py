@@ -33,6 +33,11 @@ logger = logging.getLogger(__name__)
 # queue on this lock.
 _GPU_LOCK = threading.Lock()
 
+# Video memory kept free when a model part moves onto the card. With diffusers'
+# 3 GB, a 10 GB card sometimes keeps another part there while a 1280x960 scene is
+# worked on, spills into system memory and takes 230 s instead of 80 s.
+VRAM_RESERVE = "7GB"
+
 CANVAS = 1000
 # Where the figure sits inside a reference image: portraits are full-body figures
 # on a plain background, object images a centred subject.
@@ -240,8 +245,6 @@ class Flux3KleinImageGenerator(ImageGenerator):
         manager: Any = None
         if self.device == "cuda" and (quantize or settings.IMAGE_ENABLE_CPU_OFFLOAD):
             manager: Any = ComponentsManager()
-            manager.enable_auto_cpu_offload(device="cuda")
-            self.cpu_offload_enabled = True
         self.pipe = blocks.init_pipeline(folder, components_manager=manager)
         if quantize:
             transformer, text_encoder = _load_nf4(folder)
@@ -251,6 +254,12 @@ class Flux3KleinImageGenerator(ImageGenerator):
         self.pipe.load_components(dtype={"vae": torch.float32, "default": dtype})
         if manager is None:
             self.pipe.to(self.device)
+        else:
+            # Once every part is loaded: adding one resets the reserve to the default.
+            manager.enable_auto_cpu_offload(
+                device="cuda", memory_reserve_margin=VRAM_RESERVE
+            )
+            self.cpu_offload_enabled = True
         logger.info(
             f"✓ FLUX 3 Image Klein ready on {self.device}"
             + (" (NF4, CPU offload)" if quantize else "")
