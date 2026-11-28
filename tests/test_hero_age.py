@@ -49,6 +49,21 @@ def test_portrait_prompt_states_the_age_with_and_without_a_photo():
     )
 
 
+def test_portrait_prompt_states_the_gender_with_and_without_a_photo():
+    archetype = GeneratedArchetype(
+        name="The Pot-Hand",
+        role="Face",
+        hook="Hears every rumour.",
+        concept="A stained serving apron.",
+    )
+    for has_photo in (True, False):
+        text = prompts.build_hero_portrait_prompt(
+            "Tansy", archetype, has_photo, age="young", gender="female"
+        )
+        assert "The hero is a woman in their twenties." in text
+    assert prompts.hero_person("nonbinary", "unspecified").startswith("an androgynous")
+
+
 async def test_scene_prompt_lists_the_age_on_the_character_sheet(
     fake_llm, make_character, monkeypatch
 ):

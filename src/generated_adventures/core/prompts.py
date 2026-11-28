@@ -93,6 +93,22 @@ def hero_age(age: str) -> str:
     return HERO_AGES.get(age, ("", ""))[1]
 
 
+#: How a portrait prompt names a hero of each gender.
+_PORTRAIT_PERSON = {
+    "male": "a man",
+    "female": "a woman",
+    "nonbinary": "an androgynous, non-binary person",
+}
+
+
+def hero_person(gender: str, age: str) -> str:
+    """Who a portrait shows, e.g. "a woman in their twenties"; "" if unset."""
+    who, phrase = _PORTRAIT_PERSON.get(gender, ""), hero_age(age)
+    if who and phrase:
+        return f"{who} {phrase}"
+    return who or phrase
+
+
 def hero_look(appearance: str, age: str) -> str:
     """A hero's visual description with the age first, for scene images."""
     phrase = hero_age(age)
@@ -105,19 +121,20 @@ def build_hero_portrait_prompt(
     has_photo: bool,
     scale: str = "any",
     age: str = "unspecified",
+    gender: str = "unspecified",
 ) -> str:
     """Build the portrait prompt for a hero, with or without a player photo."""
     tier = _PORTRAIT_TIER_CUE.get(scale, "")
-    phrase = hero_age(age)
-    age_cue = f" The hero is {phrase}." if phrase else ""
+    person = hero_person(gender, age)
+    person_cue = f" The hero is {person}." if person else ""
     if has_photo:
         return (
             f"Reimagine the person in the reference photograph as {hero_name}, "
-            f"{archetype.concept}{tier}{age_cue} "
+            f"{archetype.concept}{tier}{person_cue} "
             "Keep their facial features, face shape, skin tone and hairstyle clearly "
             f"recognizable so the hero looks like the same person. {_PORTRAIT_HEAD_RULE}"
         )
-    return f"{hero_name}. {archetype.concept}{tier}{age_cue} {_PORTRAIT_HEAD_RULE}"
+    return f"{hero_name}.{person_cue} {archetype.concept}{tier} {_PORTRAIT_HEAD_RULE}"
 
 
 #: Genre/theme steering for scenario generation. Key -> (UI label, prompt steering).

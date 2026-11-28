@@ -316,9 +316,11 @@ class Flux3KleinImageGenerator(ImageGenerator):
         import torch
 
         # With CPU offload the pipeline starts on the CPU, so its noise does too.
-        return torch.Generator(
+        generator = torch.Generator(
             device="cpu" if self.cpu_offload_enabled else self.device
         )
+        generator.seed()  # a new one starts from the same seed every time
+        return generator
 
     def _render(self, caption, refs, width, height, output_path) -> pathlib.Path:
         kwargs = {

@@ -450,10 +450,13 @@ def generate_hero_portrait_sync(
     idx: int,
     scale: str = "any",
     age: str = "unspecified",
+    gender: str = "unspecified",
 ) -> pathlib.Path | None:
     """Synchronous helper: render one hero portrait (optionally from a photo)."""
     has_photo = bool(photo_path and pathlib.Path(photo_path).exists())
-    prompt_img = build_hero_portrait_prompt(hero_name, archetype, has_photo, scale, age)
+    prompt_img = build_hero_portrait_prompt(
+        hero_name, archetype, has_photo, scale, age, gender
+    )
 
     safe_name = (
         "".join(c for c in hero_name if c.isalnum() or c in " _-")

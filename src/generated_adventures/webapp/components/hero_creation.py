@@ -192,8 +192,15 @@ async def continue_hero_creation(main_container, game_id: str):
         show_character_overview(main_container, game_id)
 
 
-async def create_hero_for_player(main_container, game_id: str, seat: int):
-    """Show archetype cards + optional photo upload for one seat."""
+async def create_hero_for_player(
+    main_container,
+    game_id: str,
+    seat: int,
+    photo_holder: dict | None = None,
+    choices: dict | None = None,
+):
+    """Show archetype cards + optional photo upload for one seat. Coming back
+    to pick another archetype keeps the photo and choices already made."""
     game_state = game_flow.get_game_state(game_id)
     if not game_state:
         logger.error("Game state not found in create_hero_for_player")
@@ -202,10 +209,10 @@ async def create_hero_for_player(main_container, game_id: str, seat: int):
     title, intro = _seat_heading(game_state, seat, "Create")
     played_by = game_state.played_by_at(seat)
     # Photo bytes uploaded for this player (mutable holder shared with the handler).
-    photo_holder = {"bytes": None, "suffix": ".jpg", "name": None}
+    photo_holder = photo_holder or {"bytes": None, "suffix": ".jpg", "name": None}
     # The player's choices for this hero: gender (pronouns in the narration) and
     # apparent age (the text model never sees the photo, so it would guess).
-    choices = {"gender": "male", "age": "adult"}
+    choices = choices or {"gender": "male", "age": "adult"}
 
     main_container.clear()
     with main_container:
@@ -229,7 +236,9 @@ async def create_hero_for_player(main_container, game_id: str, seat: int):
                 ).classes("text-xs fantasy-text-muted mb-3")
 
                 status_label = ui.label(
-                    "No photo uploaded — your hero's face will be invented."
+                    f"✓ Photo ready: {photo_holder['name']} — your hero will resemble you."
+                    if photo_holder["bytes"]
+                    else "No photo uploaded — your hero's face will be invented."
                 ).classes("text-xs fantasy-text-muted mb-2")
 
                 def _on_upload(e):
@@ -264,7 +273,7 @@ async def create_hero_for_player(main_container, game_id: str, seat: int):
                 # segmented toggle's active-state highlight, hiding the selection.
                 ui.radio(
                     {"male": "Male", "female": "Female", "nonbinary": "Non-binary"},
-                    value="male",
+                    value=choices["gender"],
                 ).props("inline color=amber").bind_value(choices, "gender")
 
             # --- Apparent age (the story and scene images otherwise guess it) ---
@@ -274,7 +283,7 @@ async def create_hero_for_player(main_container, game_id: str, seat: int):
                     "How old your hero looks, so the story and scene pictures "
                     "keep them the same age as their portrait."
                 ).classes("text-xs fantasy-text-muted mb-3")
-                ui.radio(game_flow.hero_age_options(), value="adult").props(
+                ui.radio(game_flow.hero_age_options(), value=choices["age"]).props(
                     "inline color=amber"
                 ).bind_value(choices, "age")
 
@@ -395,7 +404,14 @@ async def _do_generate_hero(
 
     try:
         _show_hero_preview(
-            main_container, game_id, seat, archetype, photo_holder, choices, hero
+            main_container,
+            game_id,
+            seat,
+            archetype,
+            photo_holder,
+            choices,
+            hero,
+            custom_name,
         )
     except RuntimeError as e:
         # The browser client can disappear during a long generation (e.g. a
@@ -412,6 +428,7 @@ def _show_hero_preview(
     photo_holder: dict,
     choices: dict,
     hero,
+    custom_name: str | None = None,
 ):
     """Preview a generated hero with rename / regenerate / confirm controls."""
     game_state = game_flow.get_game_state(game_id)
@@ -460,7 +477,10 @@ def _show_hero_preview(
                                 archetype,
                                 photo_holder,
                                 choices,
-                                name_input.value or None,
+                                # A name they typed stays; an invented one doesn't.
+                                name_input.value
+                                if custom_name or name_input.value != hero.name
+                                else None,
                             )
                         ),
                     ).props("outline"),
@@ -468,7 +488,9 @@ def _show_hero_preview(
                 ui.button(
                     "↩ Pick a Different Archetype",
                     on_click=lambda _e=None: asyncio.create_task(
-                        create_hero_for_player(main_container, game_id, seat)
+                        create_hero_for_player(
+                            main_container, game_id, seat, photo_holder, choices
+                        )
                     ),
                 ).props("flat")
 

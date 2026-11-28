@@ -26,6 +26,8 @@ from ..prompts import (
 
 logger = logging.getLogger(__name__)
 
+PRONOUNS = {"male": "he/him", "female": "she/her", "nonbinary": "they/them"}
+
 
 async def generate_archetypes(
     scenario_name: str,
@@ -72,7 +74,7 @@ WORLD & SETTING (non-spoiler background — the tone and locale the players begi
             "a farmhand, a poacher, an apprentice, a militia recruit, a road-worn pedlar. They have "
             "no renown, no titles, no mastery.\n"
             "  * Titles/roles must sound humble and ordinary (e.g. 'The Poacher', 'The Apprentice', "
-            "'The Cooper's Daughter') — NOT grand epithets like 'Warden', 'Master', 'Champion', "
+            "'The Cooper's Apprentice') — NOT grand epithets like 'Warden', 'Master', 'Champion', "
             "'Blademaster', 'Arcanist' or 'of the ...' honorifics.\n"
             "  * GEAR IS POOR AND PRACTICAL: patched wool, homespun linen, worn leather, a hooded "
             "cloak, hobnail boots, a rope belt. Weapons are simple and often improvised or "
@@ -109,13 +111,16 @@ Do NOT reveal or even hint at the plot, the quest's objective, any villain or th
 secrets the players are meant to discover in play. Sell the CHARACTER, never the story.
 
 For each archetype provide:
-- name: An evocative title (NOT a personal name — a role identity, e.g. 'The Ashen Warden')
+- name: An evocative title (NOT a personal name — a role identity, e.g. 'The Ashen Warden').
+  The player picks the hero's gender and age, so the title must fit a man, a woman or a non-binary
+  person of any age: no 'Boy', 'Maid', 'Widow', 'Daughter', 'Huntsman', 'Old' or 'Young'.
 - role: A short party-function label (e.g. 'Front-line bruiser', 'Stealth & sabotage', 'Arcane support')
 - hook: ONE enticing sentence about the fantasy of PLAYING this archetype — their role and flavor in
   this world. No plot, no quest objective, no villain names, no secrets.
 - concept: A vivid VISUAL concept for the portrait — costume, armor/clothing, signature equipment,
   silhouette and overall vibe (2-3 sentences). Describe gear and style ONLY. Do NOT describe facial
-  features, age, or ethnicity — the player's own face will be used for the portrait.
+  features, expression, gender, age, or ethnicity — the player chooses or supplies those.
+  Call the hero 'they', and name no garment only one gender wears.
   * The concept MUST obey the HERO STATURE above — its clothing and equipment have to look like
     that tier. Do not dress a novice in impressive or ornate gear.
 
@@ -173,14 +178,14 @@ WORLD & SETTING (non-spoiler background):
         )
     )
     gender_line = (
-        f"- The hero is {gender}. Use {gender} pronouns and gendered language "
-        "throughout the backstory, personality, and appearance.\n"
+        f"- The hero is {gender}. Use {PRONOUNS.get(gender, gender)} pronouns and fitting "
+        "language throughout the backstory, personality, and appearance.\n"
         if gender and gender != "unspecified"
         else ""
     )
     age_line = (
-        f"- The hero is {hero_age(age)}. Keep the backstory and appearance "
-        "consistent with that age.\n"
+        f"- The hero is {hero_age(age)}. Keep every age and length of time in the "
+        "backstory and appearance consistent with that.\n"
         if hero_age(age)
         else ""
     )
@@ -305,6 +310,7 @@ async def generate_hero(
         player_index,
         scale,
         age,
+        gender,
     )
 
     lore, image_file_path = await asyncio.gather(
