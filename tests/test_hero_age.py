@@ -85,7 +85,7 @@ async def test_scene_prompt_lists_the_age_on_the_character_sheet(
     monkeypatch.setattr(
         scenes,
         "_process_scene_assets",
-        lambda g, s, p, existing, gen, a: (existing, []),
+        lambda g, s, p, existing, gen: (existing, []),
     )
 
     await scenes.generate_next_scene(

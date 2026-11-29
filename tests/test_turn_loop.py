@@ -60,7 +60,7 @@ def renders(monkeypatch):
     monkeypatch.setattr(
         scenes,
         "_process_scene_assets",
-        lambda g, s, p, existing, gen, a: (existing, []),
+        lambda g, s, p, existing, gen: (existing, []),
     )
     return made
 

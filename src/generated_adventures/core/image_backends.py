@@ -15,44 +15,14 @@ from .config import settings
 logger = logging.getLogger(__name__)
 
 
-# --- Art styles -----------------------------------------------------------------
-# Named style anchors ("Hearthstone", "ArtStation") are far more effective than
-# adjective lists because FLUX has seen millions of labeled examples and can
-# reproduce the exact aesthetic on demand. Each game picks one of these; the
-# chosen suffix is appended to every prompt (portraits and scenes alike) so the
-# whole adventure shares one visual language.
-
-PAINTERLY_HERO_STYLE = (
-    "Hearthstone card art, World of Warcraft Blizzard Entertainment concept art, "
-    "vibrant saturated colors, hand-painted digital illustration, visible painterly "
-    "brushstrokes, exaggerated heroic proportions, chunky oversized armor and "
-    "weapons, bold clear silhouette with strong outline, warm inviting lighting, "
-    "bright warm face illumination, strong rim lighting separating figure from "
-    "background, whimsical light-hearted fantasy tone, no photorealism, no text, "
-    "no watermarks"
+# The look of every image: added to each prompt, portraits and scenes alike, so the
+# whole game shares one visual language.
+ART_STYLE = (
+    "stylised fantasy adventure illustration, smooth sculpted forms with bevelled "
+    "edges, thin warm brown contour lines, natural expressive faces, solid heroic "
+    "builds, honest worn cloth, leather and wood painted with soft sheen, golden hour "
+    "light and soft violet shadows, bright inviting colours, no photorealism, no text"
 )
-
-ARTSTATION_REALISM_STYLE = (
-    "highly detailed semi-realistic digital fantasy painting, ArtStation trending, "
-    "cinematic dramatic lighting, realistic materials and rendering, concept art, "
-    "intricate detail, lifelike faces, no text, no watermark"
-)
-
-ART_STYLES: dict[str, str] = {
-    "painterly_hero": PAINTERLY_HERO_STYLE,
-    "artstation_realism": ARTSTATION_REALISM_STYLE,
-}
-
-
-def resolve_art_style(art_style: str | None) -> str | None:
-    """Map an art-style key to its prompt suffix.
-
-    Returns the suffix string for a known key, or None if `art_style` is None or
-    unrecognized (callers then fall back to their own default suffix).
-    """
-    if not art_style:
-        return None
-    return ART_STYLES.get(art_style.lower())
 
 
 class SceneSubject(BaseModel):
@@ -103,25 +73,12 @@ def _filter_cloud_references(
 class ImageGenerator(ABC):
     """Abstract base class for image generation backends."""
 
-    def _style_suffix(self, art_style: str | None) -> str:
-        """Resolve the style suffix to append to prompts for a given style key.
-
-        Falls back to this backend's default GAME_ART_STYLE when the key is None
-        or unknown. Backends without a GAME_ART_STYLE attribute get an empty
-        suffix.
-        """
-        resolved = resolve_art_style(art_style)
-        if resolved is not None:
-            return resolved
-        return getattr(self, "GAME_ART_STYLE", "")
-
     @abstractmethod
     def generate_character_image(
         self,
         prompt: str,
         output_path: pathlib.Path,
         reference_images: list[pathlib.Path] | None = None,
-        art_style: str | None = None,
     ) -> pathlib.Path | None:
         """Generate a character portrait image.
 
@@ -130,8 +87,6 @@ class ImageGenerator(ABC):
             output_path: Where to save the generated image
             reference_images: Optional reference images (e.g. a player's profile
                 photo) so the generated hero resembles the person/subject shown.
-            art_style: Optional art-style key ("painterly_hero",
-                "artstation_realism"); None uses the backend default.
 
         Returns:
             Path to saved image or None if generation failed
@@ -144,7 +99,6 @@ class ImageGenerator(ABC):
         prompt: str,
         output_path: pathlib.Path,
         reference_images: list[pathlib.Path] | None = None,
-        art_style: str | None = None,
         subjects: list[SceneSubject] | None = None,
     ) -> pathlib.Path | None:
         """Generate a scene image with optional character references.
@@ -153,8 +107,6 @@ class ImageGenerator(ABC):
             prompt: Detailed text prompt for scene composition
             output_path: Where to save the generated image
             reference_images: Optional list of character/asset images for consistency
-            art_style: Optional art-style key ("painterly_hero",
-                "artstation_realism"); None uses the backend default.
             subjects: Who and what is in frame, with their actions and boxes; each
                 one's `reference` indexes `reference_images`.
 
@@ -177,7 +129,6 @@ class GeminiImageGenerator(ImageGenerator):
         prompt: str,
         output_path: pathlib.Path,
         reference_images: list[pathlib.Path] | None,
-        art_style: str | None,
         *,
         kind: str,
         config=None,
@@ -186,7 +137,7 @@ class GeminiImageGenerator(ImageGenerator):
         try:
             from google.genai import types as genai_types
 
-            content_parts = [f"{prompt} {self._style_suffix(art_style)}".strip()]
+            content_parts = [f"{prompt} {ART_STYLE}".strip()]
 
             # Reference images (e.g. a player's profile photo) are only uploaded to
             # this cloud backend when explicitly allowed; otherwise dropped.
@@ -227,18 +178,14 @@ class GeminiImageGenerator(ImageGenerator):
         prompt: str,
         output_path: pathlib.Path,
         reference_images: list[pathlib.Path] | None = None,
-        art_style: str | None = None,
     ) -> pathlib.Path | None:
-        return self._render(
-            prompt, output_path, reference_images, art_style, kind="character"
-        )
+        return self._render(prompt, output_path, reference_images, kind="character")
 
     def generate_scene_image(
         self,
         prompt: str,
         output_path: pathlib.Path,
         reference_images: list[pathlib.Path] | None = None,
-        art_style: str | None = None,
         subjects: list[SceneSubject] | None = None,
     ) -> pathlib.Path | None:
         from google.genai import types as genai_types
@@ -247,7 +194,6 @@ class GeminiImageGenerator(ImageGenerator):
             f"{prompt} {describe_subjects(subjects)}".strip(),
             output_path,
             reference_images,
-            art_style,
             kind="scene",
             config=genai_types.GenerateContentConfig(response_modalities=["image"]),
         )
@@ -297,7 +243,6 @@ class HttpImageGenerator(ImageGenerator):
         prompt: str,
         output_path: pathlib.Path,
         references: list[pathlib.Path],
-        art_style: str | None,
         subjects: list[SceneSubject] | None = None,
     ) -> pathlib.Path | None:
         """POST the prompt with reference images as `field`; save the returned PNG.
@@ -306,8 +251,6 @@ class HttpImageGenerator(ImageGenerator):
         so each subject's `reference` index is renumbered to match what was sent.
         """
         data: dict[str, str | list[str]] = {"prompt": prompt}
-        if art_style:
-            data["art_style"] = art_style
 
         files = []
         sent_index: dict[int, int] = {}
@@ -350,7 +293,6 @@ class HttpImageGenerator(ImageGenerator):
         prompt: str,
         output_path: pathlib.Path,
         reference_images: list[pathlib.Path] | None = None,
-        art_style: str | None = None,
     ) -> pathlib.Path | None:
         # Only the first reference (the player photo) drives a portrait.
         return self._render(
@@ -359,7 +301,6 @@ class HttpImageGenerator(ImageGenerator):
             prompt,
             output_path,
             (reference_images or [])[:1],
-            art_style,
         )
 
     def generate_scene_image(
@@ -367,7 +308,6 @@ class HttpImageGenerator(ImageGenerator):
         prompt: str,
         output_path: pathlib.Path,
         reference_images: list[pathlib.Path] | None = None,
-        art_style: str | None = None,
         subjects: list[SceneSubject] | None = None,
     ) -> pathlib.Path | None:
         return self._render(
@@ -376,7 +316,6 @@ class HttpImageGenerator(ImageGenerator):
             prompt,
             output_path,
             reference_images or [],
-            art_style,
             subjects,
         )
 

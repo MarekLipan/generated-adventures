@@ -91,7 +91,6 @@ classDiagram
     class Game {
         id
         players
-        art_style
         player_actions
     }
     class ScenarioTemplate {

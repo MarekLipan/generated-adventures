@@ -247,7 +247,6 @@ async def generate_hero(
     scenario_name: str,
     scenario_details: str | None,
     archetype: GeneratedArchetype,
-    art_style: str,
     player_index: int,
     photo_path: pathlib.Path | None = None,
     custom_name: str | None = None,
@@ -267,7 +266,6 @@ async def generate_hero(
         scenario_name: Name of the scenario
         scenario_details: Markdown DM notes for context
         archetype: The archetype the player chose
-        art_style: Art-style key for imagery ("painterly_hero" / "artstation_realism")
         player_index: 1-based index of the player this hero belongs to
         photo_path: Optional path to the player's uploaded photo
         custom_name: Optional player-chosen hero name
@@ -278,7 +276,7 @@ async def generate_hero(
     has_photo = bool(photo_path and pathlib.Path(photo_path).exists())
     logger.info(
         f"Generating hero for player {player_index}: archetype '{archetype.name}', "
-        f"style '{art_style}', photo={'yes' if has_photo else 'no'}"
+        f"photo={'yes' if has_photo else 'no'}"
     )
 
     game_dir = IMAGE_DIR / game_id
@@ -304,7 +302,6 @@ async def generate_hero(
         generator,
         custom_name or archetype.name,
         archetype,
-        art_style,
         pathlib.Path(photo_path) if has_photo else None,
         game_dir,
         player_index,

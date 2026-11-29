@@ -103,11 +103,6 @@ def select_scenario(game_id: str, scenario_id: str) -> None:
     game.select_scenario_for_game(game_id, scenario_id)
 
 
-def set_art_style(game_id: str, art_style: str) -> None:
-    """Set the visual art style for the game."""
-    game.set_art_style(game_id, art_style)
-
-
 def get_scenario_for_game(game_id: str) -> ScenarioTemplate | None:
     """Get the scenario template for a game."""
     return game.get_scenario_from_game(game_id)
@@ -192,7 +187,6 @@ async def write_hero(
 ) -> Character:
     """The game master writes the hero of ``seat`` from an archetype, and its
     portrait is painted (like the person in ``photo_path``, when given)."""
-    state = _state(game_id)
     scenario = game.get_scenario_from_game(game_id)
     with game_log.for_game(game_id):
         return await characters.generate_hero(
@@ -200,7 +194,6 @@ async def write_hero(
             scenario_name=scenario.name if scenario else "",
             scenario_details=scenario.dm_notes if scenario else None,
             archetype=archetype,
-            art_style=state.art_style,
             player_index=seat,
             photo_path=photo_path,
             custom_name=name,

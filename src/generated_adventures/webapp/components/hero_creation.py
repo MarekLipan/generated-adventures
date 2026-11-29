@@ -73,21 +73,6 @@ def _rename_in_text(text: str, old_name: str, new_name: str) -> str:
     return text
 
 
-# Art styles offered at the start of a scenario. Keys must match core.models.ArtStyle.
-ART_STYLE_OPTIONS = [
-    (
-        "painterly_hero",
-        "🎨 Painterly Hero",
-        "Bold, warm, hand-painted fantasy — like premium card art. Punchy and readable. (Default)",
-    ),
-    (
-        "artstation_realism",
-        "🖼️ ArtStation Realism",
-        "Cinematic, semi-realistic and detailed. The strongest likeness when using your photo.",
-    ),
-]
-
-
 def _seat_heading(game_state, seat: int, verb: str) -> tuple[str, str]:
     """The heading and intro for a seat: the people's heroes first, then AI
     companions, then Claude's heroes, then the heroes outside agents play."""
@@ -115,40 +100,6 @@ def _seat_heading(game_state, seat: int, verb: str) -> tuple[str, str]:
         "Choose a hero for an outside agent to play from its seat at the table "
         "(/seat/mcp). It sees only what your party has seen.",
     )
-
-
-async def start_hero_creation(main_container, game_id: str):
-    """Entry point: choose the art style, then build the party."""
-    main_container.clear()
-    with main_container:
-        with ui.card().classes("fantasy-panel w-full max-w-3xl"):
-            ui.label("🎨 Choose Your Art Style").classes("text-h4 mb-2")
-            ui.label(
-                "This sets the look of every portrait and scene in your adventure. "
-                "If you upload a photo later, your hero will resemble you in this style."
-            ).classes("text-sm fantasy-text-muted mb-6")
-
-            with ui.column().classes("gap-4 w-full"):
-                for style_key, title, desc in ART_STYLE_OPTIONS:
-                    with ui.card().classes(
-                        "scenario-card w-full hover:shadow-lg transition-shadow"
-                    ):
-                        ui.label(title).classes(
-                            "text-h6 font-bold fantasy-text-gold mb-1"
-                        )
-                        ui.label(desc).classes("text-sm mb-3")
-                        ui.button(
-                            "Use This Style",
-                            on_click=lambda _e=None, s=style_key: asyncio.create_task(
-                                _on_style_chosen(main_container, game_id, s)
-                            ),
-                        ).classes("w-full")
-
-
-async def _on_style_chosen(main_container, game_id: str, art_style: str):
-    """Persist the chosen style, have the archetypes written, then choose heroes."""
-    game_flow.set_art_style(game_id, art_style)
-    await choose_heroes(main_container, game_id)
 
 
 async def choose_heroes(main_container, game_id: str):
@@ -354,7 +305,7 @@ async def _do_generate_hero(
     show_loading(
         main_container,
         "✨ Forging Your Hero...",
-        f"Bringing '{archetype.name}' to life in your chosen style...",
+        f"Bringing '{archetype.name}' to life...",
         game_id=game_id,
     )
 

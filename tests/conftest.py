@@ -52,7 +52,7 @@ def no_rendering(monkeypatch):
         rendered["voice"] = (game_id, scene_id)
         return pathlib.Path(f"scene_{scene_id:03d}.wav")
 
-    def assets(game_id, scene_id, present, existing, generator, art_style):
+    def assets(game_id, scene_id, present, existing, generator):
         return existing, []
 
     monkeypatch.setattr(scenes, "shared_image_generator", lambda: object())

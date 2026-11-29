@@ -18,7 +18,7 @@ keeps the face and gear from their portrait.*
 - **Scenarios on demand:** pick a genre (classic fantasy, dark fantasy, mystery)
   and stakes (a local problem up to world-ending), and get a fresh adventure
   with its own setting, plot and characters.
-- **Your own heroes:** choose an archetype and an art style, and optionally
+- **Your own heroes:** choose an archetype, and optionally
   upload a photo so your hero has your likeness. Photos are only used by the
   local image model unless you explicitly allow cloud upload. Choose the other
   heroes too, or let each one's player (the AI player or an agent) choose from

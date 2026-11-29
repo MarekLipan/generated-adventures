@@ -121,13 +121,13 @@ def test_http_portrait_sends_only_the_first_reference(http, photo, tmp_path):
     out = tmp_path / "portrait.png"
 
     result = backend.generate_character_image(
-        "A dwarf", out, reference_images=[photo, photo], art_style="painterly_hero"
+        "A dwarf", out, reference_images=[photo, photo]
     )
 
     assert result == out and out.exists()
     (call,) = calls
     assert call["url"] == "http://gpu-box:8000/generate/character"
-    assert call["data"] == {"prompt": "A dwarf", "art_style": "painterly_hero"}
+    assert call["data"] == {"prompt": "A dwarf"}
     assert call["fields"] == ["photo"]
 
 
@@ -199,9 +199,7 @@ def image_server(monkeypatch):
     calls = []
 
     class FakeBackend:
-        def generate_character_image(
-            self, prompt, out, reference_images=None, art_style=None
-        ):
+        def generate_character_image(self, prompt, out, reference_images=None):
             out.write_bytes(_png())
             return out
 
@@ -210,7 +208,6 @@ def image_server(monkeypatch):
             prompt,
             out,
             reference_images=None,
-            art_style=None,
             subjects=None,
         ):
             refs = [p.read_bytes() for p in reference_images or []]

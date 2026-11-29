@@ -24,7 +24,7 @@ from PIL import Image
 
 from . import game_log
 from .config import settings
-from .image_backends import PAINTERLY_HERO_STYLE, ImageGenerator, SceneSubject
+from .image_backends import ART_STYLE, ImageGenerator, SceneSubject
 
 logger = logging.getLogger(__name__)
 
@@ -214,7 +214,6 @@ class Flux3KleinImageGenerator(ImageGenerator):
     (bitsandbytes NF4) with automatic CPU offload, which fits a 10 GB card.
     """
 
-    GAME_ART_STYLE = PAINTERLY_HERO_STYLE
     cpu_offload_enabled = False
 
     def __init__(self):
@@ -270,7 +269,6 @@ class Flux3KleinImageGenerator(ImageGenerator):
         prompt: str,
         output_path: pathlib.Path,
         reference_images: list[pathlib.Path] | None = None,
-        art_style: str | None = None,
     ) -> pathlib.Path | None:
         try:
             refs = [
@@ -278,9 +276,7 @@ class Flux3KleinImageGenerator(ImageGenerator):
                 for p in (reference_images or [])[:1]
                 if pathlib.Path(p).exists()
             ]
-            caption = portrait_caption(
-                prompt, self._style_suffix(art_style), bool(refs)
-            )
+            caption = portrait_caption(prompt, ART_STYLE, bool(refs))
             width, height = (
                 settings.IMAGE_PORTRAIT_WIDTH,
                 settings.IMAGE_PORTRAIT_HEIGHT,
@@ -296,12 +292,11 @@ class Flux3KleinImageGenerator(ImageGenerator):
         prompt: str,
         output_path: pathlib.Path,
         reference_images: list[pathlib.Path] | None = None,
-        art_style: str | None = None,
         subjects: list[SceneSubject] | None = None,
     ) -> pathlib.Path | None:
         try:
             refs, subjects = _load_references(reference_images or [], subjects or [])
-            caption = scene_caption(prompt, subjects, self._style_suffix(art_style))
+            caption = scene_caption(prompt, subjects, ART_STYLE)
             width, height = settings.IMAGE_SCENE_WIDTH, settings.IMAGE_SCENE_HEIGHT
             _log_render("scene", caption, len(refs))
             return self._render(caption, refs, width, height, output_path)

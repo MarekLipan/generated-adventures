@@ -108,7 +108,6 @@ def _process_scene_assets(
     assets_present: list,
     existing_assets: dict[str, Asset],
     generator: ImageGenerator,
-    art_style: str | None = None,
 ) -> tuple[dict[str, Asset], list[str]]:
     """Process assets from generated scene, create new ones, and generate images.
 
@@ -118,7 +117,6 @@ def _process_scene_assets(
         assets_present: List of AssetReference objects from the generated scene
         existing_assets: Dictionary of existing assets
         generator: Local image backend used to render new asset images
-        art_style: Art-style key for the game
 
     Returns:
         Tuple of (updated assets dictionary, list of visible asset IDs for this scene)
@@ -193,7 +191,6 @@ def _process_scene_assets(
                     new_asset.id,
                     new_asset.name,
                     new_asset.description,
-                    art_style,
                     new_asset.type,
                 )
                 if asset_image_path:
@@ -260,7 +257,6 @@ async def _run_scene(
     characters: list[Character],
     existing_assets: dict[str, Asset],
     existing_locations: dict[str, Location],
-    art_style: str | None,
     review: Review | None,
 ) -> tuple[Scene, list[Character], dict[str, Asset], dict[str, Location]]:
     """Ask the LLM for a scene and turn its reply into a playable scene.
@@ -319,7 +315,6 @@ async def _run_scene(
         generated.assets_present,
         existing_assets,
         generator,
-        art_style,
     )
 
     # Wait for asset processing to complete so we have asset images for scene generation
@@ -347,7 +342,6 @@ async def _run_scene(
         generated.game_status,
         updated_assets,
         framed,
-        art_style,
         generated.shot,
     )
 
@@ -428,7 +422,6 @@ async def generate_opening_scene(
     existing_assets: dict[str, Asset],
     existing_locations: dict[str, Location],
     scene_id: int = 1,
-    art_style: str | None = None,
     scale: str = "any",
     review: Review | None = None,
 ) -> tuple[Scene, list[Character], dict[str, Asset], dict[str, Location]]:
@@ -532,7 +525,6 @@ Make the scene immersive, clear, exciting, and short!
         characters=characters,
         existing_assets=existing_assets,
         existing_locations=existing_locations,
-        art_style=art_style,
         review=review,
     )
 
@@ -547,7 +539,6 @@ async def generate_next_scene(
     conversation_history: list[dict],
     existing_assets: dict[str, Asset],
     existing_locations: dict[str, Location],
-    art_style: str | None = None,
     scale: str = "any",
     review: Review | None = None,
     action_notes: list[str] | None = None,
@@ -714,6 +705,5 @@ Continue the adventure!
         characters=characters,
         existing_assets=existing_assets,
         existing_locations=existing_locations,
-        art_style=art_style,
         review=review,
     )

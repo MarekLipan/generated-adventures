@@ -116,7 +116,6 @@ async def _run_generation(call) -> bytes:
 @app.post("/generate/character")
 async def generate_character(
     prompt: str = Form(...),
-    art_style: str | None = Form(default=None),
     photo: UploadFile | None = File(default=None),
     x_api_key: str | None = Header(default=None),
 ):
@@ -135,9 +134,7 @@ async def generate_character(
                 refs = [p]
 
         png = await _run_generation(
-            lambda out: gen.generate_character_image(
-                prompt, out, reference_images=refs, art_style=art_style
-            )
+            lambda out: gen.generate_character_image(prompt, out, reference_images=refs)
         )
     return Response(content=png, media_type="image/png")
 
@@ -145,7 +142,6 @@ async def generate_character(
 @app.post("/generate/scene")
 async def generate_scene(
     prompt: str = Form(...),
-    art_style: str | None = Form(default=None),
     references: list[UploadFile] = File(default=[]),
     subjects: str = Form(default=""),
     x_api_key: str | None = Header(default=None),
@@ -182,7 +178,6 @@ async def generate_scene(
                 prompt,
                 out,
                 reference_images=ref_paths or None,
-                art_style=art_style,
                 subjects=framed or None,
             )
         )

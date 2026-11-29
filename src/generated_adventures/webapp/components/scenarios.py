@@ -7,7 +7,7 @@ from generated_adventures.core.config import settings
 from generated_adventures.webapp.services import game_flow
 from generated_adventures.webapp.utils import show_api_error, show_loading
 
-from .hero_creation import start_hero_creation
+from .hero_creation import choose_heroes
 
 logger = logging.getLogger(__name__)
 
@@ -164,4 +164,4 @@ async def handle_scenario_selection(main_container, game_id: str, scenario_id: s
 
     # Proceed to art-style choice and photo-based hero creation
     logger.info("Proceeding to hero creation")
-    await start_hero_creation(main_container, game_id)
+    await choose_heroes(main_container, game_id)

@@ -8,7 +8,6 @@ from .adventure import start_adventure
 from .hero_creation import (
     choose_heroes,
     continue_hero_creation,
-    start_hero_creation,
 )
 from .party import show_character_overview
 from .scenarios import show_scenarios
@@ -67,4 +66,4 @@ async def resume_game(main_container, game_id: str):
         return
 
     # If we have scenario but no characters, start hero creation
-    await start_hero_creation(main_container, game_id)
+    await choose_heroes(main_container, game_id)

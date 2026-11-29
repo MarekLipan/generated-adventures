@@ -90,9 +90,6 @@ def _coerce_shot(v):
     return v if v in SHOTS else None
 
 
-ArtStyle = Literal["painterly_hero", "artstation_realism"]
-
-
 class Asset(BaseModel):
     """Represents an important NPC or object that should have consistent visual representation."""
 
@@ -512,10 +509,6 @@ class Game(BaseModel):
     )
     scenario_id: str | None = Field(
         None, description="ID of the ScenarioTemplate being played"
-    )
-    art_style: ArtStyle = Field(
-        default="painterly_hero",
-        description="Visual art style for all generated imagery in this game",
     )
     characters: list[Character] = []
     scenes: list[Scene] = []

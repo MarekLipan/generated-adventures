@@ -231,7 +231,6 @@ def generate_scene_image_sync(
     game_status: GameStatus = "ongoing",
     assets: dict[str, Asset] | None = None,
     framed: list[FramedSubject] | None = None,
-    art_style: str | None = None,
     shot: str | None = None,
 ) -> pathlib.Path | None:
     """Synchronous helper to generate a scene image.
@@ -313,7 +312,6 @@ def generate_scene_image_sync(
             "dropped references": [a.name for a in dropped],
             "shot": shot,
             "subjects": [s.model_dump(exclude_defaults=True) for s in subjects],
-            "art style": art_style,
         },
         game_id,
     )
@@ -323,7 +321,6 @@ def generate_scene_image_sync(
         prompt=prompt_text,
         output_path=output_path,
         reference_images=reference_images or None,
-        art_style=art_style,
         subjects=subjects or None,
     )
 
@@ -444,7 +441,6 @@ def generate_hero_portrait_sync(
     generator: ImageGenerator,
     hero_name: str,
     archetype: GeneratedArchetype,
-    art_style: str,
     photo_path: pathlib.Path | None,
     game_dir: pathlib.Path,
     idx: int,
@@ -470,7 +466,6 @@ def generate_hero_portrait_sync(
         prompt=prompt_img,
         output_path=output_path,
         reference_images=[pathlib.Path(photo_path)] if has_photo else None,
-        art_style=art_style,
     )
 
 
@@ -480,7 +475,6 @@ def generate_asset_image_sync(
     asset_id: str,
     asset_name: str,
     asset_description: str,
-    art_style: str | None = None,
     asset_type: str = "npc",
 ) -> pathlib.Path | None:
     """Generate and save an image for an asset (NPC or object) via the local backend.
@@ -495,7 +489,6 @@ def generate_asset_image_sync(
         asset_id: Asset identifier
         asset_name: Name of the asset
         asset_description: Physical description
-        art_style: Art-style key for the game
         asset_type: "npc" or "object"; an NPC is drawn with a neutral expression so
             each scene can set its own
 
@@ -521,5 +514,4 @@ def generate_asset_image_sync(
     return generator.generate_character_image(
         prompt=prompt,
         output_path=output_path,
-        art_style=art_style,
     )
